@@ -14,3 +14,5 @@ data/signature.html
 data/brevo_contacts.json
 data/outlook_drafts/
 data/email_alerts/
+data/paused.json
+data/softbounce_drafted.json
