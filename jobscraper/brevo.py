@@ -184,6 +184,10 @@ class Brevo:
                 "recipients": {"listIds": [list_id]}, "inlineImageActivation": False}
         return self.call("POST", "/emailCampaigns", json=body)["id"]       # no scheduledAt -> draft
 
+    def schedule(self, cid: int, when: str) -> None:
+        """Schedule a campaign (ISO time with offset). Only used when the user chose send times."""
+        self.call("PUT", f"/emailCampaigns/{cid}", json={"scheduledAt": when})
+
     def campaign(self, cid: int) -> dict:
         return self.call("GET", f"/emailCampaigns/{cid}")
 
@@ -280,7 +284,9 @@ def due_follow_ups(api: Brevo, today: str) -> list[dict]:
         if "follow_campaign" in c:
             continue
         camp = api.campaign(c["campaign"])
-        if camp.get("status") == "sent" and _sent_on(camp) and _sent_on(camp) <= cutoff:
+        if camp.get("status") != "sent" or not _sent_on(camp):
+            continue
+        if (c["follow_at"][:10] <= today) if c.get("follow_at") else (_sent_on(camp) <= cutoff):
             due.append({**c, "sent": _sent_on(camp), "emails": sorted(api.list_emails(c["list"]))})
     return due
 
@@ -315,6 +321,9 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
         label = f"Daily Jobs {d['day']} - batch {d['batch']} of {d['of']} - follow-up"
         lid = _new_list(api, label, keep)
         cid = api.draft_campaign(label, st["follow_template"], lid, "daily-jobs-follow-up")
+        if entry.get("follow_at") and entry["follow_at"][:10] >= today:     # send time the user chose
+            api.schedule(cid, entry["follow_at"])
+            entry["follow_scheduled"] = entry["follow_at"]
         entry.update({"follow_list": lid, "follow_campaign": cid, "follow_contacts": len(keep),
                       "left_out_replied": len(set(d["emails"]) & replied)})
         _save(st)
@@ -326,7 +335,8 @@ def main(argv=None) -> None:
     import argparse
     import openpyxl
     p = argparse.ArgumentParser(prog="python -m jobscraper.brevo")
-    p.add_argument("step", choices=["setup", "first", "due", "follow"])
+    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule"])
+    p.add_argument("--plan", help="for schedule: JSON file [{campaign, first_at, follow_at}] (times with offset)")
     p.add_argument("--day", default=date.today().isoformat())
     p.add_argument("--sheet", help="marketing sheet .xlsx (for first)")
     p.add_argument("--sender", default=os.getenv("BREVO_SENDER", ""))
@@ -346,6 +356,18 @@ def main(argv=None) -> None:
             Path(a.out).write_text("\n".join(sorted({e for d in due for e in d["emails"]})))
         res = {"due": bool(due), "since": min((d["sent"] for d in due), default=None),
                "batches": [{k: d[k] for k in ("day", "batch", "of", "sent")} | {"emails": len(d["emails"])} for d in due]}
+    elif a.step == "schedule":
+        st = _state()
+        res = []
+        for item in json.loads(Path(a.plan).read_text()):
+            entry = next(c for c in st["campaigns"] if c["campaign"] == item["campaign"])
+            if item.get("first_at"):
+                api.schedule(entry["campaign"], item["first_at"])
+                entry["first_at"] = item["first_at"]
+            if item.get("follow_at"):
+                entry["follow_at"] = item["follow_at"]
+            _save(st)
+            res.append({k: entry.get(k) for k in ("batch", "campaign", "first_at", "follow_at")})
     else:
         replied = set(Path(a.replied).read_text().split()) if a.replied else set()
         res = follow_up(api, a.day, replied)
