@@ -621,3 +621,11 @@ def test_not_interested_pauses_job_emails_for_90_days(tmp_path, monkeypatch):
     assert brevo.paused("2027-03-16") == set()                      # 90 days later: back on the list
     brevo.pause({"ann@bank.com": "2026-10-01"})                     # an older reply never shortens it
     assert brevo._paused_all()["ann@bank.com"]["until"] == "2027-03-16"
+
+
+def test_company_wide_pause(tmp_path, monkeypatch):
+    from jobscraper import brevo
+    monkeypatch.setattr(brevo, "PAUSED", tmp_path / "paused.json")
+    brevo.pause({"@prmg.net": "2026-12-16"})
+    stop = brevo.paused("2026-12-20")
+    assert brevo.is_paused("Kpisha@PRMG.net", stop) and not brevo.is_paused("a@uwm.com", stop)

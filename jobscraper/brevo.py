@@ -379,8 +379,14 @@ def pause(emails_with_dates: dict[str, str], days: int = PAUSE_DAYS) -> dict:
 
 
 def paused(today: str | None = None) -> set[str]:
+    """Paused people; an entry "@domain" pauses everyone at that company."""
     today = today or date.today().isoformat()
     return {e for e, v in _paused_all().items() if v["until"] > today}
+
+
+def is_paused(email: str, stop: set[str]) -> bool:
+    email = email.lower()
+    return email in stop or "@" + _domain(email) in stop
 
 
 def unschedule_paused(api: Brevo, today: str | None = None) -> list[str]:
@@ -397,7 +403,7 @@ def unschedule_paused(api: Brevo, today: str | None = None) -> list[str]:
     for cid, lid in lists:
         if api.campaign(cid).get("status") == "sent":
             continue
-        hit = sorted(api.list_emails(lid) & stop)
+        hit = sorted(e for e in api.list_emails(lid) if is_paused(e, stop))
         if hit:
             api.call("POST", f"/contacts/lists/{lid}/contacts/remove", json={"emails": hit})
             gone += hit
@@ -413,7 +419,7 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
     if day in st["days"]:
         return [c for c in st["campaigns"] if c["day"] == day]
     stop = paused(day)
-    contacts = [c for c in rows_to_contacts(rows) if c["email"] not in stop]
+    contacts = [c for c in rows_to_contacts(rows) if not is_paused(c["email"], stop)]
     if not contacts:
         return []
     master = api.make_list(f"Daily Jobs {day}", contacts)
@@ -481,7 +487,8 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
         for c in st["campaigns"]:
             if sent.get(c["campaign"], "") > mine:
                 newer |= api.list_emails(c["list"])
-        keep = sorted(set(d["emails"]) - newer - replied - paused(today))
+        stop = paused(today)
+        keep = sorted(e for e in set(d["emails"]) - newer - replied if not is_paused(e, stop))
         entry = next(c for c in st["campaigns"] if c["campaign"] == d["campaign"])
         if not keep:
             entry["follow_campaign"] = 0
