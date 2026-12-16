@@ -547,18 +547,30 @@ def test_brevo_campaigns_are_drafts_and_follow_up_rules(tmp_path, monkeypatch):
                 assert "scheduledAt" not in body
                 return {"id": 500 + len(self.calls)}
             if path.startswith("/emailCampaigns/"):
-                return {"status": "sent" if int(path.split("/")[2]) in self.sent else "draft"}
+                cid = int(path.split("/")[2])
+                return {"status": "sent" if cid in self.sent else "draft",
+                        "sentDate": getattr(self, "sent_dates", {}).get(cid, "")}
+            if path.startswith("/contacts/lists/") and path.count("/") == 3:
+                return {"uniqueSubscribers": len(self.lists[int(path.split("/")[3])])}
             raise AssertionError(path)
 
     monkeypatch.setattr(brevo, "STATE", tmp_path / "state.json")
     api = Fake()
     row = lambda e, pos: ["Co", "", "A", "B", "", "", e, pos, ""]
-    d1 = brevo.first_email(api, [row("a@x.com", "Closer"), row("b@x.com", "Closer"), row("c@x.com", "Closer")], "2026-12-01", "me@x.com")
-    assert brevo.first_email(api, [], "2026-12-01", "me@x.com") == d1          # same day: nothing new
-    brevo.first_email(api, [row("c@x.com", "Underwriter")], "2026-12-04", "me@x.com")
-    assert "skipped" in brevo.follow_up(api, "2026-12-08", set())              # not sent yet
-    api.sent.add(d1["campaign"])
-    d = brevo.follow_up(api, "2026-12-08", {"A@x.com"})
-    assert api.lists[d["follow_list"]] == {"b@x.com"}       # replied (a) and newer list (c) left out
-    assert "skipped" in brevo.follow_up(api, "2026-12-08", set())              # only once
+    nap = lambda s: None
+    b1 = brevo.first_email(api, [row(f"{x}@x.com", "Closer") for x in "abcde"], "2026-12-01", "me@x.com", batch_size=2, sleep=nap)
+    assert [b["contacts"] for b in b1] == [2, 2, 1] and b1[0]["of"] == 3
+    assert brevo.first_email(api, [], "2026-12-01", "me@x.com", sleep=nap) == b1      # same day: nothing new
+    b2 = brevo.first_email(api, [row("c@x.com", "Underwriter")], "2026-12-04", "me@x.com", sleep=nap)
+    assert brevo.follow_up(api, "2026-12-20", set()) == []                     # nothing sent yet
+    api.sent_dates = {b1[0]["campaign"]: "2026-12-02T10:00", b1[1]["campaign"]: "2026-12-05T10:00",
+                      b2[0]["campaign"]: "2026-12-04T10:00"}
+    api.sent = set(api.sent_dates)
+    made = brevo.follow_up(api, "2026-12-09", {"A@x.com"})                     # only batch 1 is 7 days old
+    assert len(made) == 1 and api.lists[made[0]["follow_list"]] == {"b@x.com"}
+    made = brevo.follow_up(api, "2026-12-12", set())                           # batch 2 (c, d), sent after c's 12-04 email
+    assert api.lists[made[0]["follow_list"]] == {"c@x.com", "d@x.com"}
+    assert brevo.follow_up(api, "2026-12-30", set()) == []        # 12-04 email: c got a newer one on 12-05
+    assert brevo._state()["campaigns"][-1]["follow_campaign"] == 0
+    assert brevo.due_follow_ups(api, "2026-12-30") == []
     assert not any(p.endswith("/send") or (j or {}).get("scheduledAt") for _, p, j in api.calls)

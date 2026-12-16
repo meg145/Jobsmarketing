@@ -190,8 +190,14 @@ class Brevo:
 
 # --- daily steps ---------------------------------------------------------------------
 
+BATCH_SIZE = 100
+
+
 def _state() -> dict:
-    return json.loads(STATE.read_text()) if STATE.exists() else {"days": {}}
+    st = json.loads(STATE.read_text()) if STATE.exists() else {}
+    st.setdefault("days", {})
+    st.setdefault("campaigns", [])
+    return st
 
 
 def _save(st: dict) -> None:
@@ -209,68 +215,111 @@ def setup(api: Brevo, sender_email: str) -> dict:
     return st
 
 
-def first_email(api: Brevo, rows: list[list], day: str, sender_email: str) -> dict:
-    """Make today's list and the first-email draft. Re-running the same day does nothing."""
-    st = setup(api, sender_email)
-    if day in st["days"]:
-        return st["days"][day]
-    contacts = rows_to_contacts(rows)
-    if not contacts:
-        return {}
-    lid = api.make_list(f"Daily Jobs {day}", contacts)
-    cid = api.draft_campaign(f"Daily Jobs {day} - first email", st["first_template"], lid, "daily-jobs")
-    st["days"][day] = {"list": lid, "campaign": cid, "contacts": len(contacts)}
-    _save(st)
-    return st["days"][day]
-
-
-def follow_up(api: Brevo, today: str, replied: set[str]) -> dict:
-    """Follow-up draft for the first email sent FOLLOW_UP_DAYS ago.
-
-    Skipped unless that campaign was actually sent. Leaves out people who replied (emails passed in,
-    found in Outlook), unsubscribed/blocklisted contacts, and anyone on a newer daily list
-    (they already got a fresher email, and their merge fields now describe newer jobs).
-    """
-    st = _state()
-    day = (date.fromisoformat(today) - timedelta(days=FOLLOW_UP_DAYS)).isoformat()
-    d = st["days"].get(day)
-    if not d or "follow_campaign" in d:
-        return {"skipped": "no first email that day" if not d else "already made"}
-    camp = api.campaign(d["campaign"])
-    if camp.get("status") != "sent":
-        return {"skipped": f"first email from {day} was not sent (status {camp.get('status')})"}
-    keep = api.list_emails(d["list"])
-    newer = set()
-    for other, od in st["days"].items():
-        if other > day:
-            newer |= api.list_emails(od["list"])
-    keep -= newer | {e.lower() for e in replied}
-    if not keep:
-        d["follow_campaign"] = 0
-        _save(st)
-        return {"skipped": "nobody left to follow up with"}
-    name = f"Daily Jobs {day} - follow-up"
+def _new_list(api: Brevo, name: str, emails: list[str]) -> int:
     lid = api.list_id(name) or api.call("POST", "/contacts/lists", json={"name": name, "folderId": api.folder()})["id"]
-    emails = sorted(keep)
     for i in range(0, len(emails), 150):
         api.call("POST", f"/contacts/lists/{lid}/contacts/add", json={"emails": emails[i:i + 150]})
-    cid = api.draft_campaign(f"Daily Jobs {day} - follow-up", st["follow_template"], lid, "daily-jobs-follow-up")
-    d.update({"follow_list": lid, "follow_campaign": cid, "follow_contacts": len(emails)})
+    return lid
+
+
+def _wait_for_import(api: Brevo, lid: int, expected: int, sleep=None) -> list[str]:
+    """Brevo imports in the background: wait until the list stops growing, then return sendable emails."""
+    import time
+    sleep = sleep or time.sleep
+    last, still = -1, 0
+    for _ in range(40):
+        n = api.call("GET", f"/contacts/lists/{lid}").get("uniqueSubscribers", 0)
+        if n >= expected:
+            break
+        still = still + 1 if n == last else 0
+        if still >= 4:
+            break
+        last = n
+        sleep(5)
+    return api.list_emails(lid)
+
+
+def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch_size: int = BATCH_SIZE,
+                sleep=None) -> list[dict]:
+    """Import the day's contacts into "Daily Jobs <day>", then make one draft per batch of batch_size
+    sendable contacts (blocklisted/unsubscribed ones are left out), so batches can be sent on different days.
+    Re-running the same day does nothing."""
+    st = setup(api, sender_email)
+    if day in st["days"]:
+        return [c for c in st["campaigns"] if c["day"] == day]
+    contacts = rows_to_contacts(rows)
+    if not contacts:
+        return []
+    master = api.make_list(f"Daily Jobs {day}", contacts)
+    sendable = _wait_for_import(api, master, len(contacts), sleep)
+    order = [c["email"] for c in contacts if c["email"] in sendable]          # keep sheet order (by company)
+    chunks = [order[i:i + batch_size] for i in range(0, len(order), batch_size)]
+    made = []
+    for n, chunk in enumerate(chunks, 1):
+        label = f"Daily Jobs {day} - batch {n} of {len(chunks)}"
+        lid = _new_list(api, label, chunk)
+        cid = api.draft_campaign(f"{label} - first email", st["first_template"], lid, "daily-jobs")
+        made.append({"day": day, "batch": n, "of": len(chunks), "list": lid, "campaign": cid, "contacts": len(chunk)})
+        st["campaigns"].append(made[-1])
+        _save(st)
+    st["days"][day] = {"list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks)}
     _save(st)
-    return d
+    return made
 
 
-def due_follow_up(api: Brevo, today: str) -> dict:
-    """What a follow-up today would cover: the day, whether it was sent, and its recipients (for the reply check)."""
+def _sent_on(camp: dict) -> str:
+    return (camp.get("sentDate") or "")[:10]
+
+
+def due_follow_ups(api: Brevo, today: str) -> list[dict]:
+    """First-email batches sent at least FOLLOW_UP_DAYS ago that have no follow-up yet, with their sendable emails."""
     st = _state()
-    day = (date.fromisoformat(today) - timedelta(days=FOLLOW_UP_DAYS)).isoformat()
-    d = st["days"].get(day)
-    if not d:
-        return {"day": day, "due": False}
-    status = api.campaign(d["campaign"]).get("status")
-    due = status == "sent" and "follow_campaign" not in d
-    return {"day": day, "due": due, "status": status,
-            "emails": sorted(api.list_emails(d["list"])) if due else []}
+    cutoff = (date.fromisoformat(today) - timedelta(days=FOLLOW_UP_DAYS)).isoformat()
+    due = []
+    for c in st["campaigns"]:
+        if "follow_campaign" in c:
+            continue
+        camp = api.campaign(c["campaign"])
+        if camp.get("status") == "sent" and _sent_on(camp) and _sent_on(camp) <= cutoff:
+            due.append({**c, "sent": _sent_on(camp), "emails": sorted(api.list_emails(c["list"]))})
+    return due
+
+
+def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
+    """A follow-up draft for every batch whose first email went out FOLLOW_UP_DAYS or more ago.
+
+    Leaves out people who replied (emails passed in, found in Outlook), unsubscribed/blocklisted contacts,
+    and anyone in a batch that was SENT after this one (they already got a fresher email, and their
+    merge fields now describe newer jobs).
+    """
+    st = _state()
+    replied = {e.lower() for e in replied}
+    sent = {}
+    for c in st["campaigns"]:
+        camp = api.campaign(c["campaign"])
+        if camp.get("status") == "sent":
+            sent[c["campaign"]] = camp.get("sentDate") or ""
+    made = []
+    for d in due_follow_ups(api, today):
+        mine = sent[d["campaign"]]
+        newer = set()
+        for c in st["campaigns"]:
+            if sent.get(c["campaign"], "") > mine:
+                newer |= api.list_emails(c["list"])
+        keep = sorted(set(d["emails"]) - newer - replied)
+        entry = next(c for c in st["campaigns"] if c["campaign"] == d["campaign"])
+        if not keep:
+            entry["follow_campaign"] = 0
+            _save(st)
+            continue
+        label = f"Daily Jobs {d['day']} - batch {d['batch']} of {d['of']} - follow-up"
+        lid = _new_list(api, label, keep)
+        cid = api.draft_campaign(label, st["follow_template"], lid, "daily-jobs-follow-up")
+        entry.update({"follow_list": lid, "follow_campaign": cid, "follow_contacts": len(keep),
+                      "left_out_replied": len(set(d["emails"]) & replied)})
+        _save(st)
+        made.append(entry)
+    return made
 
 
 def main(argv=None) -> None:
@@ -292,10 +341,11 @@ def main(argv=None) -> None:
         rows = [list(r) for r in ws.iter_rows(min_row=2, values_only=True)]
         res = first_email(api, rows, a.day, a.sender)
     elif a.step == "due":
-        res = due_follow_up(api, a.day)
+        due = due_follow_ups(api, a.day)
         if a.out:
-            Path(a.out).write_text("\n".join(res.get("emails", [])))
-        res["emails"] = len(res.get("emails", []))
+            Path(a.out).write_text("\n".join(sorted({e for d in due for e in d["emails"]})))
+        res = {"due": bool(due), "since": min((d["sent"] for d in due), default=None),
+               "batches": [{k: d[k] for k in ("day", "batch", "of", "sent")} | {"emails": len(d["emails"])} for d in due]}
     else:
         replied = set(Path(a.replied).read_text().split()) if a.replied else set()
         res = follow_up(api, a.day, replied)
