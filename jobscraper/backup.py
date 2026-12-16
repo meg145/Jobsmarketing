@@ -13,7 +13,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 INCLUDE = ["jobscraper", "tests", "config.yaml", "requirements.txt", "README.md", ".gitignore",
-           ".github", "data/jobs.db", "data/marketing_template.xlsx"]
+           ".github", "data/jobs.db", "data/marketing_template.xlsx",
+           "data/brevo_state.json", "data/signature.html"]  # Brevo ids + email signature, no contacts
 SKIP = {"__pycache__", ".pytest_cache"}
 
 
