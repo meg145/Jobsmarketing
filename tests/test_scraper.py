@@ -596,3 +596,18 @@ def test_strict_bank_domains_go_to_outlook_drafts(tmp_path, monkeypatch):
     d = brevo.outlook_draft(c)
     assert d["to"] == "ann@bank.com" and d["subject"] == "Your Underwriter and Closer search"
     assert "<p>Hi Ann,</p>" in d["html"] and "an Underwriter and a Closer" in d["html"]
+
+
+def test_outlook_job_alerts_become_jobs(tmp_path, monkeypatch):
+    import json
+    from jobscraper.sources import email_alerts
+    from jobscraper.classify import classify
+    monkeypatch.setattr(email_alerts, "DIR", tmp_path)
+    (tmp_path / "2026-12-16.json").write_text(json.dumps([
+        {"title": "Mortgage Loan Closer II", "company": "Center Parc Credit Union", "location": "Atlanta, GA",
+         "jk": "c04be6b46274ccc7", "received": "2026-12-16T16:28:39Z"},
+        {"title": "", "company": "Nobody"}]))
+    jobs = email_alerts.fetch({}, day="2026-12-16")
+    assert len(jobs) == 1 and jobs[0].url.endswith("jk=c04be6b46274ccc7")
+    assert jobs[0].posted_at == "2026-12-16" and classify(jobs[0])
+    assert email_alerts.fetch({}, day="2026-12-17") == []

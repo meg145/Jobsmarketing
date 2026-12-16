@@ -14,7 +14,7 @@ from . import notify, report, sources
 from .classify import classify
 from .location import is_remote, is_us
 from .models import is_city_spam, Job
-from .sources import aggregators, ats, jobboards, workday
+from .sources import aggregators, ats, email_alerts, jobboards, workday
 from .store import Store
 
 log = sources.log
@@ -46,7 +46,7 @@ def exclude_pattern(config: dict, field: str = "exclude_titles"):
 def collect(config: dict) -> list[Job]:
     session = sources.make_session()
     raw: list[Job] = []
-    for mod in (ats, workday, aggregators, jobboards):
+    for mod in (ats, workday, aggregators, jobboards, email_alerts):
         raw.extend(mod.fetch(config, session))
     log.info("fetched %d postings in total", len(raw))
 
