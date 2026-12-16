@@ -264,6 +264,95 @@ def bounce_risky(api: Brevo, emails: list[str]) -> set[str]:
         return {e for e in ex.map(check, emails) if e}
 
 
+# --- send the strict companies from Outlook --------------------------------------------
+# Some companies' mail servers (mostly banks) reject every email sent through Brevo, often with
+# "Domain-IP blocklisted" because of Brevo's shared IPs. Those contacts get Outlook drafts instead.
+
+BLOCKED = STATE.parent / "blocked_domains.json"
+OUTLOOK_DIR = STATE.parent / "outlook_drafts"
+
+
+def _domain(email: str) -> str:
+    return email.rsplit("@", 1)[-1].lower()
+
+
+def _blocked_state() -> dict:
+    b = json.loads(BLOCKED.read_text()) if BLOCKED.exists() else {}
+    b.setdefault("domains", {})
+    b.setdefault("learned", [])
+    return b
+
+
+def blocked_domains() -> set[str]:
+    """Domains where nearly every Brevo email bounced (at least 2 sent)."""
+    return {d for d, v in _blocked_state()["domains"].items() if v["sent"] >= 2 and v["bounced"] >= 0.8 * v["sent"]}
+
+
+def learn_bounces(api: Brevo, min_age_hours: float = 6) -> dict:
+    """Tally sent/bounced per domain for every sent first-email or follow-up campaign not yet counted."""
+    import urllib.parse
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timezone
+    st, b = _state(), _blocked_state()
+    done = []
+    pairs = [(c["campaign"], c["list"]) for c in st["campaigns"]]
+    pairs += [(c["follow_campaign"], c["follow_list"]) for c in st["campaigns"] if c.get("follow_campaign")]
+    for cid, lid in pairs:
+        if cid in b["learned"]:
+            continue
+        camp = api.campaign(cid)
+        sent_at = camp.get("sentDate") or ""
+        if camp.get("status") != "sent" or not sent_at:
+            continue
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(sent_at.replace("Z", "+00:00"))).total_seconds() / 3600
+        if age < min_age_hours:
+            continue
+        emails = sorted(api.list_emails(lid) | set())
+
+        def bounced(e):
+            try:
+                cs = api.call("GET", f"/contacts/{urllib.parse.quote(e)}/campaignStats")
+            except Exception:
+                return e, False
+            return e, any(x.get("campaignId") == cid for x in (cs.get("softBounces") or []) + (cs.get("hardBounces") or []))
+
+        with ThreadPoolExecutor(6) as ex:
+            for e, bnc in ex.map(bounced, emails):
+                d = b["domains"].setdefault(_domain(e), {"sent": 0, "bounced": 0})
+                d["sent"] += 1
+                d["bounced"] += int(bnc)
+        b["learned"].append(cid)
+        done.append(cid)
+    BLOCKED.write_text(json.dumps(b, indent=1))
+    return {"campaigns_counted": done, "blocked_domains": sorted(blocked_domains())}
+
+
+def outlook_draft(contact: dict) -> dict:
+    """The first email as a ready-to-create Outlook draft (same wording as the Brevo template)."""
+    from html import escape
+    a = contact["attributes"]
+    first = (a.get("FIRSTNAME") or "").split(" ")[0] or "there"
+    body = (f"<p>Hi {escape(first)},</p>"
+            f"<p>I saw that you're hiring for {escape(a.get('POSITIONS_A') or 'this role')}. With how tight things are in "
+            "lending right now, I know it's important to find the right person without the search dragging on.</p>"
+            "<p>National Mortgage Staffing focuses exclusively on lending and banking, and many of our candidates come "
+            "to us through referrals and relationships we've built over the years.</p>"
+            "<p>Our searches are contingency-based, so there's no cost unless you hire someone we introduce. If you'd "
+            "like help with this search, I'd be glad to send over our agreement.</p>"
+            "<p>Thank you,</p><p>Meg Reilly<br><i>President</i><br>National Mortgage Staffing</p>")
+    return {"to": contact["email"], "company": a.get("COMPANY_NAME", ""),
+            "subject": f"Your {a.get('OPEN_POSITIONS') or 'open role'} search", "html": body}
+
+
+def save_outlook_drafts(day: str, contacts: list[dict]) -> Path | None:
+    if not contacts:
+        return None
+    OUTLOOK_DIR.mkdir(parents=True, exist_ok=True)
+    out = OUTLOOK_DIR / f"{day}.json"
+    out.write_text(json.dumps([outlook_draft(c) for c in contacts], indent=1))
+    return out
+
+
 def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch_size: int = BATCH_SIZE,
                 sleep=None) -> list[dict]:
     """Import the day's contacts into "Daily Jobs <day>", then make one draft per batch of batch_size
@@ -279,7 +368,11 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
     sendable = _wait_for_import(api, master, len(contacts), sleep)
     order = [c["email"] for c in contacts if c["email"] in sendable]          # keep sheet order (by company)
     risky = bounce_risky(api, order)
-    order = [e for e in order if e not in risky]
+    strict = blocked_domains()
+    to_outlook = [e for e in order if e in risky or _domain(e) in strict]      # these get Outlook drafts
+    order = [e for e in order if e not in set(to_outlook)]
+    by_email = {c["email"]: c for c in contacts}
+    save_outlook_drafts(day, [by_email[e] for e in to_outlook])
     chunks = [order[i:i + batch_size] for i in range(0, len(order), batch_size)]
     made = []
     for n, chunk in enumerate(chunks, 1):
@@ -290,7 +383,7 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
         st["campaigns"].append(made[-1])
         _save(st)
     st["days"][day] = {"list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks),
-                       "skipped_bouncers": len(risky)}
+                       "skipped_bouncers": len(risky), "outlook_drafts": len(to_outlook)}
     _save(st)
     return made
 
@@ -385,7 +478,7 @@ def main(argv=None) -> None:
     import argparse
     import openpyxl
     p = argparse.ArgumentParser(prog="python -m jobscraper.brevo")
-    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export"])
+    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export", "learn"])
     p.add_argument("--plan", help="for schedule: JSON file [{campaign, first_at, follow_at}] (times with offset)")
     p.add_argument("--day", default=date.today().isoformat())
     p.add_argument("--sheet", help="marketing sheet .xlsx (for first)")
@@ -399,13 +492,18 @@ def main(argv=None) -> None:
     elif a.step == "first":
         ws = openpyxl.load_workbook(a.sheet, read_only=True).worksheets[0]
         rows = [list(r) for r in ws.iter_rows(min_row=2, values_only=True)]
-        res = first_email(api, rows, a.day, a.sender)
+        made = first_email(api, rows, a.day, a.sender)
+        od = OUTLOOK_DIR / f"{a.day}.json"
+        res = {"brevo_batches": made, "outlook_drafts_file": str(od) if od.exists() else None,
+               "outlook_drafts": len(json.loads(od.read_text())) if od.exists() else 0}
     elif a.step == "due":
         due = due_follow_ups(api, a.day)
         if a.out:
             Path(a.out).write_text("\n".join(sorted({e for d in due for e in d["emails"]})))
         res = {"due": bool(due), "since": min((d["sent"] for d in due), default=None),
                "batches": [{k: d[k] for k in ("day", "batch", "of", "sent")} | {"emails": len(d["emails"])} for d in due]}
+    elif a.step == "learn":
+        res = learn_bounces(api)
     elif a.step == "export":
         res = {"brevo_contacts": export_contacts(api)}
     elif a.step == "schedule":

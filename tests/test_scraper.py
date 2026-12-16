@@ -583,3 +583,16 @@ def test_brevo_contacts_only_fill_companies_missing_from_master():
     brevo = [mk("Bell Bank", "b@bell.bank"), mk("Acme Lending", "c@acme.com"), mk("Acme Lending LLC", "c@acme.com")]
     out = add_backup_contacts(master, brevo)
     assert [c["email"] for c in out] == ["a@bell.bank", "c@acme.com"]
+
+
+def test_strict_bank_domains_go_to_outlook_drafts(tmp_path, monkeypatch):
+    import json
+    from jobscraper import brevo
+    monkeypatch.setattr(brevo, "BLOCKED", tmp_path / "blocked.json")
+    (tmp_path / "blocked.json").write_text(json.dumps({"domains": {
+        "bank.com": {"sent": 3, "bounced": 3}, "ok.com": {"sent": 5, "bounced": 1}, "one.com": {"sent": 1, "bounced": 1}}}))
+    assert brevo.blocked_domains() == {"bank.com"}
+    c = brevo.rows_to_contacts([["Bank & Co", "", "Ann Marie", "Lee", "", "", "ann@bank.com", "Underwriter and Closer", ""]])[0]
+    d = brevo.outlook_draft(c)
+    assert d["to"] == "ann@bank.com" and d["subject"] == "Your Underwriter and Closer search"
+    assert "<p>Hi Ann,</p>" in d["html"] and "an Underwriter and a Closer" in d["html"]
