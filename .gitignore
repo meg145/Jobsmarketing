@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+dashboard.png
+data/contacts.xlsx
+docs/marketing/
+data/contacts.json
+docs/backup/
+data/*.xlsx
+!data/marketing_template.xlsx

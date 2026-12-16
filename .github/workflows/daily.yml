@@ -1,0 +1,55 @@
+name: Daily lending jobs scrape
+
+on:
+  # The daily run currently happens in Claude (which also builds and emails the
+  # marketing list from the private contact list, which is never stored here).
+  # To have GitHub run the search every day instead, add the OPENWEBNINJA_API_KEY
+  # repository secret and uncomment the two schedule lines below.
+  # schedule:
+  #   - cron: "17 11 * * *"   # every day at 11:17 UTC (6:17 AM Eastern in winter)
+  workflow_dispatch:         # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write            # to commit the updated history and dashboard
+
+concurrency:
+  group: scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Scrape, classify and build reports
+        env:
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
+          OPENWEBNINJA_API_KEY: ${{ secrets.OPENWEBNINJA_API_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          REPORT_URL: ${{ vars.REPORT_URL }}
+        run: python -m jobscraper run
+
+      - name: Commit results
+        run: |
+          git config user.name  "lending-jobs-bot"
+          git config user.email "lending-jobs-bot@users.noreply.github.com"
+          git add data/jobs.db docs/
+          git diff --cached --quiet || git commit -m "Daily scrape $(date -u +%F)"
+          git push

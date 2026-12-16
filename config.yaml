@@ -1,0 +1,287 @@
+# Lending Jobs Scraper configuration
+# ------------------------------------------------------------------
+# Every source is optional. A source that fails (bad token, network
+# error, missing API key) is logged and skipped; the run continues.
+
+# Keyword searches sent to the job-board sources (JSearch, JobSpy, Adzuna,
+# Workday), each run against the whole United States. Grouped by the kind of
+# lender you want to reach. Every term is one request per source per day, so
+# on a metered API plan, more terms cost more (see README).
+search_terms:
+  # Mortgage operations (retail, wholesale, correspondent, non-QM)
+  - mortgage underwriter
+  - mortgage loan processor
+  - mortgage closer
+  - mortgage post closer
+  - mortgage funder
+  - mortgage quality control
+  - wholesale mortgage underwriter
+  - correspondent lending underwriter
+  - correspondent loan purchase
+  - non-QM underwriter
+  - mortgage underwriting manager
+  - mortgage operations manager
+  # Private lenders
+  - private lending underwriter
+  - hard money lender underwriter
+  - DSCR underwriter
+  - fix and flip loan underwriter
+  - construction loan administrator
+  - private credit analyst
+  # Asset-based lenders
+  - asset based lending underwriter
+  - ABL portfolio manager
+  - field examiner asset based lending
+  # Banks: consumer and real estate lending
+  - consumer loan underwriter
+  - commercial real estate credit analyst
+  - home equity underwriter
+  - loan closing specialist
+  - indirect lending underwriter
+  # Credit unions
+  - credit union loan underwriter
+  - credit union loan processor
+  - credit union mortgage underwriter
+  - credit union lending operations
+
+# Job titles to leave out (regular expressions, case-insensitive). Sales and
+# origination roles are excluded; support roles such as "Loan Officer
+# Assistant" are kept. Delete a line to start including that role again.
+exclude_titles:
+  - '\bloan officers?\b(?!\s*(assistant|support))'
+  - '\b(loan )?originators?\b'
+  - '\bmlos?\b'
+  - '(mortgage|home|loan|lending) (loan )?(consultant|advisor|adviser|banker|partner|expert)'
+  - '\bmortgage banking originator'
+  - 'originat\w* (leader|manager|sales)'
+  - '(?<!chief )\blending officers?\b'   # Chief Lending Officer stays
+  - '\bsafe act\b'
+  # Branch and sales management
+  - '\bbranch (manager|leader|sales manager|director)\b'
+  - '\bsales (manager|director|leader|lead|leadership|supervisor)\b'
+  - '\b(director|vp|vice president|head|svp|avp)[ ,-]+(of )?(\w+ )?sales\b'
+  - '\bproduction manager\b'
+  - '\baccount executives?\b'
+  - '\b(outbound|inbound|inside) (mortgage )?sales\b'
+  - '\bsales (representative|rep|associate|agent|specialist|executive|trainee)\b|\bfield sales\b'
+  - '\bmortgage brokers?\b'
+  - '\bmortgage banking officers?\b'
+  - '\bloan origination (advisor|adviser|specialist)\b'
+  # More sales titles (from the user's Removed list)
+  - '\b(svp|vp|vice president|head|director|manager)[ ,-]+(of )?(\w+ )?originations?\b|\boriginations? (manager|director|leader)\b|\bdebt originations?\b'
+  - '\b(mortgage|commercial|senior|sr\.?|consumer|business|sba|ag|agriculture|construction) lenders?\b'
+  - '\b(home loan|mortgage|lending|customer lending) representative\b'
+  - '\b(consumer|direct) (lending|loan) specialist\b|\bmortgage loan specialist\b|\bloan sales\b'
+  - '\b(sba|commercial|business|private|virtual|universal|personal) banker\b'
+  - '\b(vp|vice president|svp)[ ,-]+(of )?(commercial|correspondent) lending\b'
+  - '\brelationship manager\b|\bbusiness development\b|\bclient partner\b|\bretention specialist\b'
+  - '\bloan agent\b|\breal estate finance advisor\b|\bregional mortgage manager\b'
+  # Branch and member service, not lending operations
+  - '\bmember service|\bteller\b|\bcredit union assistant manager\b|\b(assistant branch|branch assistant) manager\b'
+  # Product and data roles
+  - '\bproduct (manager|owner|lead|director)\b|\bdirector of data\b'
+  # Lending types the user does not recruit for
+  - '\bequipment (finance|financing|leasing)\b|merchant cash|\bmca\b|revenue[- ]based financ|\bhealth ?care\b|\bf ?& ?i\b|\bfinance and insurance\b'
+  # Insurance (not lending)
+  - '\bmortgage protection\b'
+  - '\b(ocean|inland) marine\b|\bcommercial auto\b|facultative|\bexcess casualty\b|\bcasualty\b'
+  - '\bfield underwriter\b|\bp ?& ?c\b|\bproperty (and|&) casualty\b|workers.? comp'
+  - '\b(life|health|surety|cyber|liability|e&s|excess|specialty lines) underwriter'
+
+# Employers to leave out (regular expressions, case-insensitive, matched against
+# the company name): staffing agencies, recruiters, and job boards that post
+# under their own name instead of the hiring lender's.
+exclude_companies:
+  # Generic staffing / recruiting words
+  - 'staffing|recruit|\bsearch\b|placement|personnel|\btalent|headhunt|\bemployment\b|workforce'
+  # Named agencies and search firms
+  - '\bsystem one\b'
+  - '\bgpac\b'
+  - 'selby jennings'
+  - 'russell tobin'
+  - 'manpower'
+  - 'madison[- ]davis'
+  - 'honorvet'
+  - 'appleone'
+  - 'techwish'
+  - 'jonus group'
+  - '^atrium$'
+  - 'park avenue group'
+  - 'robert half|kforce|randstad|adecco|kelly services|insight global|teksystems|aerotek|actalent|aston carter|vaco|addison group|lucas group|cybercoders|beacon hill|michael page|hays\b|spherion|tandym|jobot|express employment|motion recruitment|brooksource|lhh\b|ledgent'
+  # Insurance carriers and brokers (their underwriters insure, not lend)
+  - '^soterinsure$|indemnity|^argo group$|amynta|^howden$|amtrust|^amerind$|^oak st\.? health$'
+  # Job boards listed as the "employer"
+  - '^jobtome$|applychill|campusreel|^opportunities$'
+  # More staffing / search firms (from the user's Removed list)
+  - '^adams,? inc\.?$|atyeti|babich|catapult solutions|civicminds|hilton associates|dexian|green key|heitmeyer|inceed|jobgether|korn ferry|^ladders$|leadstack|remote hunter|bachrach|^tbg\b|newburgh group|veritas partners|w3global|bullpen|^edge services'
+  # No company named / could not identify
+  - '^(mortgage company|confidential|company confidential|undisclosed|private company|stealth|j&t|fute)$'
+  # Auto finance, dealerships and auto title lending
+  - 'drivetime|\bgofi\b|toyota|honda|nissan|hyundai|\bkia\b|subaru|\bford credit|gm financial|westlake financial|credit acceptance|exeter finance|carvana|carmax|\bauto (finance|credit|loans?|lending|group)\b|dealership|community loans of america|titlemax|loanmax|\btitle loans?\b'
+  # Equipment finance, merchant cash advance, revenue-based financing
+  - 'equipment financ|equify|commercial credit group|^sany\b|sandhills|centra funding|revenued|fusion funding|youlend|merchant cash'
+  # Government agencies and contractors
+  - 'small business administration|department of|\bstate jobs\b|^county of|^city of|leidos|chickasaw nation industries|maximus\b|booz allen'
+  # Insurance companies, wealth firms, property management, real estate brokerages
+  - 'ullico|flagship financial group|property management|^stone management$|homeservices|coldwell banker|keller williams|re/?max|century 21|sotheby|realty|real estate exchange'
+
+# How many days back to look on sources that support it.
+max_age_days: 7
+
+# Lenders with public job boards. Every posting on these boards is read, and only
+# loan / mortgage / private lending roles are kept (engineers, product, marketing,
+# legal and similar roles are dropped). Run `python -m jobscraper validate` to
+# check every entry.
+greenhouse:
+  sofi: SoFi
+  upstart: Upstart
+  figure: Figure
+  kiavi: Kiavi
+  lendingtree: LendingTree
+  upgrade: Upgrade
+  oportun: Oportun
+  happymoney: Happy Money
+  homeward: Homeward
+  knock: Knock
+  enova: Enova
+  # Fintech lenders: only their underwriting, credit and loan roles are kept
+  affirm: Affirm
+  chime: Chime
+  brex: Brex
+  missionlane: Mission Lane
+  pagaya: Pagaya
+  earnest: Earnest
+  mpowerfinancing: MPOWER Financing
+  uplift: Uplift
+  cherry: Cherry
+
+lever:
+  goodleap: GoodLeap
+  prosper: Prosper
+
+ashby:
+  tomo: Tomo
+  valon: Valon
+  ondeck: OnDeck
+  # Fintech lenders
+  capchase: Capchase
+  imprint: Imprint
+  dave: Dave
+
+# Workday career sites (used by most banks and large lenders). Open a
+# company's careers page, and copy the host and site from its URL:
+#   https://<host>/<site>  e.g. https://acme.wd5.myworkdayjobs.com/External
+# Each site is searched with every term in search_terms.
+workday: []
+#  - company: Example Bank
+#    host: examplebank.wd5.myworkdayjobs.com
+#    tenant: examplebank
+#    site: External
+
+# --- Job boards: ZipRecruiter, Glassdoor, SimplyHired, Indeed, LinkedIn ---
+#
+# JSearch (recommended): Google for Jobs, which lists postings from ZipRecruiter,
+# Glassdoor, SimplyHired, LinkedIn, Indeed and company sites, each labelled with
+# the board it came from. Works from anywhere, including GitHub Actions.
+# Needs OPENWEBNINJA_API_KEY (openwebninja.com, key starts with ak_) or
+# RAPIDAPI_KEY (rapidapi.com, subscribe to "JSearch").
+jsearch:
+  enabled: true
+  pages_per_term: 1          # 10 jobs per search; more pages add little
+  # Nationwide searches lean toward one region, so these core terms are ALSO
+  # searched state by state (50 states + DC). Each day covers 1/rotate_days of
+  # the states, so every state is searched once per rotate_days.
+  # Daily searches = len(search_terms) + len(state_terms) x 51 / rotate_days.
+  # Sized for a 10,000/month plan: 30 + 10 x 51 / 2 = ~285 a day, ~8,600 a month.
+  rotate_days: 2
+  max_per_day: 300           # hard cap; extra searches are skipped that day
+  state_terms:
+    - mortgage underwriter
+    - mortgage loan processor
+    - mortgage closer
+    - mortgage post closer
+    - private lending underwriter
+    - asset based lending
+    - bank loan underwriter
+    - credit union loan underwriter
+    - commercial credit analyst
+    - loan operations specialist
+  # states: [Texas, Florida, California]   # optional: limit to these states
+  # Keep only these boards. Leave the list empty to keep every board.
+  only_publishers: []
+  #  - ZipRecruiter
+  #  - Glassdoor
+  #  - SimplyHired
+
+# JobSpy: pulls ZipRecruiter / Glassdoor / Indeed / LinkedIn directly. These sites
+# block cloud servers (GitHub Actions included), so this mostly works only when
+# the app runs on your own computer. A blocked site is skipped after one try.
+jobspy:
+  enabled: true
+  sites: [zip_recruiter, glassdoor, indeed]
+  results_per_term: 50
+
+# Adzuna: another whole-US-market search. Needs ADZUNA_APP_ID and ADZUNA_APP_KEY
+# (free at developer.adzuna.com).
+adzuna:
+  enabled: true
+  results_per_term: 100
+
+# Notifications for newly found jobs (optional, read from environment):
+#   SLACK_WEBHOOK_URL                       -> posts a summary to Slack
+#   SMTP_HOST, SMTP_PORT, SMTP_USER,
+#   SMTP_PASSWORD, EMAIL_FROM, EMAIL_TO     -> sends a daily email digest
+
+# Institution type shown on the dashboard. Detected from the employer's name
+# (Bank, Credit Union, Mortgage Lender); list employers here whose names don't
+# give it away. Values are free text, e.g. "Private Lender", "Non-QM Lender".
+institution_types:
+  SoFi: Fintech Lender
+  Upstart: Fintech Lender
+  Figure: Fintech Lender
+  Affirm: Fintech Lender
+  Chime: Fintech Lender
+  Brex: Fintech Lender
+  Mission Lane: Fintech Lender
+  Pagaya: Fintech Lender
+  Earnest: Fintech Lender
+  MPOWER Financing: Fintech Lender
+  Uplift: Fintech Lender
+  Cherry: Fintech Lender
+  Capchase: Fintech Lender
+  Imprint: Fintech Lender
+  Dave: Fintech Lender
+  Upgrade: Fintech Lender
+  Oportun: Fintech Lender
+  Happy Money: Fintech Lender
+  Prosper: Fintech Lender
+  Enova: Fintech Lender
+  OnDeck: Fintech Lender
+  LendingTree: Fintech Lender
+  Kiavi: Private Lender
+  Tomo: Mortgage Lender
+  GoodLeap: Mortgage Lender
+  Knock: Mortgage Lender
+  Homeward: Mortgage Lender
+  Valon: Mortgage Servicer
+  Rocket Mortgage: Mortgage Lender
+  Rocket Companies: Mortgage Lender
+  UWM: Wholesale Mortgage Lender
+  United Wholesale Mortgage: Wholesale Mortgage Lender
+  Angel Oak Mortgage Solutions: Non-QM Lender
+  Angel Oak Companies: Non-QM Lender
+  Deephaven Mortgage: Non-QM Lender
+  Newfi Lending: Non-QM Lender
+  Lima One Capital: Private Lender
+  RCN Capital: Private Lender
+  Roc360: Private Lender
+  Anchor Loans: Private Lender
+  Pennymac: Mortgage Lender
+  loanDepot: Mortgage Lender
+  Guild Mortgage: Mortgage Lender
+  Mr. Cooper: Mortgage Lender
+  Freedom Mortgage: Mortgage Lender
+  Navy Federal Credit Union: Credit Union
+  BECU: Credit Union
+  Alliant Credit Union: Credit Union
+  PenFed: Credit Union

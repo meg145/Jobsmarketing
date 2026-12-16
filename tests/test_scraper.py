@@ -1,0 +1,486 @@
+import os
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+from jobscraper.__main__ import merge_locations
+from jobscraper.classify import classify
+from jobscraper.location import is_us
+from jobscraper.models import Job
+from jobscraper.sources import aggregators, workday
+from jobscraper.store import Store
+
+
+def job(title, desc="", source="adzuna", loc="Dallas, TX"):
+    return Job(source=source, company="Acme", title=title, location=loc, url="https://x", description=desc)
+
+
+@pytest.mark.parametrize("title,expected", [
+    ("Mortgage Loan Officer", "Mortgage Lending"),
+    ("Senior Mortgage Underwriter", "Mortgage Lending"),
+    ("Mortgage Closer", "Mortgage Lending"),
+    ("Home Equity Loan Originator", "Mortgage Lending"),
+    ("HELOC Underwriter", "Mortgage Lending"),
+    ("Wholesale Account Executive", "Mortgage Lending"),
+    ("VA Loan Processor", "Mortgage Lending"),
+    ("Private Lending Associate", "Private & Asset-Based Lending"),
+    ("Hard Money Loan Officer", "Private & Asset-Based Lending"),
+    ("DSCR Loan Originator", "Private & Asset-Based Lending"),
+    ("Fix and Flip Loan Underwriter", "Private & Asset-Based Lending"),
+    ("Construction Loan Administrator", "Private & Asset-Based Lending"),
+    ("Bridge Loan Originator", "Private & Asset-Based Lending"),
+    ("Credit Underwriter", "Underwriting & Credit"),
+    ("Senior Underwriter, Small Business Loans", "Underwriting & Credit"),
+    ("Credit Policy & Governance Associate", "Underwriting & Credit"),
+    ("Director of Credit", "Underwriting & Credit"),
+    ("Credit Risk Analyst", "Underwriting & Credit"),
+    ("Underwriting Specialist", "Underwriting & Credit"),
+    ("Commercial Loan Officer", "Loan Operations"),
+    ("Loan Processor", "Loan Operations"),
+    ("Credit Analyst", "Underwriting & Credit"),
+    ("Auto Loan Underwriter", "Underwriting & Credit"),
+])
+def test_categories(title, expected):
+    assert expected in classify(job(title))
+
+
+def test_description_can_add_category():
+    desc = "Originate DSCR and fix-and-flip loans for real estate investors."
+    assert "Private & Asset-Based Lending" in classify(job("Loan Officer", desc=desc))
+
+
+@pytest.mark.parametrize("title", [
+    "Software Engineer", "Registered Nurse", "Insurance Underwriter", "Marketing Manager",
+    # fintech / non-lending roles at lenders are dropped
+    "Senior Software Engineer, Home Lending", "Product Manager, Personal Loans",
+    "Data Scientist, Credit", "Tech Lead Manager, Lending", "Lead Legal Counsel - HELOC", "Credit Card Strategy Manager",
+    "Collections Representative", "Capital Markets Analyst", "Senior Product Designer, Escrow",
+    "Product Quality Manager, Unsecured Lending", "Senior Manager, Whole Loan Trading",
+    "Contact Center Department Manager - Loan Processing", "Mortgage Product Strategist",
+])
+def test_not_lending(title):
+    assert classify(job(title, desc="We offer student loan repayment benefits and a credit card.")) == []
+
+
+@pytest.mark.parametrize("loc,ok", [
+    ("Austin, TX", True), ("New York, New York, United States", True), ("Remote US", True),
+    ("Remote - US or Canada", True), ("Chicago, IL, USA; San Francisco, CA, USA", True),
+    ("Remote", True), ("Frisco, TX", True),
+    ("Remote Canada", False), ("London, UK", False), ("São Paulo, Brazil", False),
+    ("Bengaluru, India", False), ("Latin America", False), ("Remote Poland", False), ("", False),
+])
+def test_is_us(loc, ok):
+    assert is_us(loc) is ok
+
+
+def test_merge_locations():
+    loc = "A"
+    for x in "BCDEFG":
+        loc = merge_locations(loc, x)
+    assert loc == "A; B; C; D; +3 more"
+
+
+def test_store_reports_only_new(tmp_path):
+    s = Store(str(tmp_path / "j.db"))
+    a, b = job("Mortgage Loan Officer"), job("Loan Processor")
+    assert len(s.upsert([a], "2026-01-01")) == 1
+    assert [j.title for j in s.upsert([a, b], "2026-01-02")] == ["Loan Processor"]
+    assert len(s.active("2026-01-02")) == 2
+    s.upsert([b], "2026-01-03")
+    assert [r["title"] for r in s.active("2026-01-03")] == ["Loan Processor"]
+
+
+class FakeResp:
+    def __init__(self, data, status=200):
+        self.data, self.status_code, self.headers = data, status, {}
+
+    def json(self):
+        return self.data
+
+    def raise_for_status(self):
+        pass
+
+
+def test_adzuna_parsing():
+    data = {"results": [{"title": "<strong>Mortgage</strong> Loan Officer", "company": {"display_name": "Bank"},
+                         "location": {"display_name": "Austin, Travis County"}, "redirect_url": "https://a",
+                         "description": "NMLS", "created": "2026-12-14T10:00:00Z",
+                         "salary_min": 60000, "salary_max": 90000}]}
+    session = mock.Mock()
+    session.request.return_value = FakeResp(data)
+    with mock.patch.dict(os.environ, {"ADZUNA_APP_ID": "x", "ADZUNA_APP_KEY": "y"}):
+        jobs = aggregators.fetch_adzuna({"adzuna": {"enabled": True}, "search_terms": ["mortgage"]}, session)
+    assert jobs[0].title == "Mortgage Loan Officer"
+    assert jobs[0].posted_at == "2026-12-14" and jobs[0].salary == "$60,000-$90,000"
+    assert is_us(jobs[0].location)
+
+
+def test_jsearch_parsing():
+    data = {"data": [{"job_title": "CRE Loan Originator", "employer_name": "Lender", "job_city": "Miami",
+                      "job_publisher": "ZipRecruiter",
+                      "job_state": "FL", "job_country": "US", "job_apply_link": "https://j",
+                      "job_posted_at_datetime_utc": "2026-12-13T00:00:00.000Z", "job_is_remote": False}]}
+    session = mock.Mock()
+    session.request.return_value = FakeResp(data)
+    with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": "k"}):
+        jobs = aggregators.fetch_jsearch({"jsearch": {"enabled": True}, "search_terms": ["cre"]}, session)
+    assert jobs[0].location == "Miami, FL, US" and jobs[0].source == "ZipRecruiter"
+    assert classify(jobs[0]) == ["Loan Operations"]
+
+
+def test_mortgage_underwriter_gets_both_tags():
+    assert classify(job("Mortgage Underwriter")) == ["Mortgage Lending", "Underwriting & Credit"]
+
+
+def test_jsearch_only_publishers():
+    data = {"data": [{"job_title": "Mortgage Closer", "employer_name": "A", "job_publisher": "Glassdoor",
+                      "job_country": "US", "job_state": "TX", "job_apply_link": "https://a"},
+                     {"job_title": "Mortgage Closer", "employer_name": "B", "job_publisher": "Monster",
+                      "job_country": "US", "job_state": "TX", "job_apply_link": "https://b"}]}
+    session = mock.Mock()
+    session.request.return_value = FakeResp(data)
+    cfg = {"jsearch": {"enabled": True, "only_publishers": ["Glassdoor", "SimplyHired"]}, "search_terms": ["x"]}
+    with mock.patch.dict(os.environ, {"RAPIDAPI_KEY": "k"}):
+        jobs = aggregators.fetch_jsearch(cfg, session)
+    assert [j.source for j in jobs] == ["Glassdoor"]
+
+
+def test_jobspy_rows_and_blocked_site_skipped():
+    import pandas as pd
+    from jobscraper.sources import jobboards
+    row = {"title": "Mortgage Underwriter", "company": "Lender", "location": "Dallas, TX",
+           "job_url": "https://zip/1", "job_url_direct": None, "description": "NMLS",
+           "date_posted": "2026-12-15", "is_remote": False, "min_amount": 70000.0,
+           "max_amount": 90000.0, "interval": "yearly"}
+    calls = []
+
+    def fake_scrape(site_name, search_term, **kw):
+        calls.append((site_name[0], search_term))
+        return pd.DataFrame([row]) if site_name[0] == "zip_recruiter" else pd.DataFrame()
+
+    cfg = {"jobspy": {"enabled": True, "sites": ["zip_recruiter", "glassdoor"]}, "search_terms": ["a", "b"]}
+    with mock.patch("jobspy.scrape_jobs", fake_scrape):
+        jobs = jobboards.fetch(cfg)
+    assert len(jobs) == 2 and jobs[0].source == "ZipRecruiter" and jobs[0].salary == "$70,000-$90,000 yearly"
+    assert ("glassdoor", "b") not in calls  # blocked on the first search, so not retried
+
+
+def test_workday_parsing():
+    data = {"total": 1, "jobPostings": [{"title": "Mortgage Underwriter", "externalPath": "/job/Dallas/MU_1",
+                                         "locationsText": "Dallas, TX", "postedOn": "Posted 3 Days Ago"}]}
+    session = mock.Mock()
+    session.request.return_value = FakeResp(data)
+    site = {"company": "Bank", "host": "bank.wd5.myworkdayjobs.com", "tenant": "bank", "site": "External"}
+    jobs = workday.fetch_site(site, ["mortgage", "loan"], session)
+    assert len(jobs) == 1  # same posting from two searches is kept once
+    assert jobs[0].url == "https://bank.wd5.myworkdayjobs.com/External/job/Dallas/MU_1"
+    assert session.request.call_args.args[0] == "POST"
+
+
+@pytest.mark.parametrize("title,expected", [
+    ("Correspondent Lending Underwriter", "Mortgage Lending"),
+    ("Wholesale Account Manager", "Mortgage Lending"),
+    ("Non-QM Loan Officer", "Mortgage Lending"),
+    ("Consumer Loan Officer", "Consumer Lending"),
+    ("Indirect Lending Specialist", "Consumer Lending"),
+    ("Member Loan Officer", "Consumer Lending"),
+    ("ABL Portfolio Manager", "Private & Asset-Based Lending"),
+    ("Field Examiner, Asset Based Lending", "Private & Asset-Based Lending"),
+])
+def test_lender_type_titles(title, expected):
+    assert expected in classify(job(title))
+
+
+def test_foreign_correspondent_is_not_lending():
+    assert classify(job("Foreign Correspondent")) == []
+
+
+@pytest.mark.parametrize("company,kind", [
+    ("Navy Federal Credit Union", "Credit Union"), ("BECU", "Credit Union"), ("Golden 1 CU", "Credit Union"),
+    ("Wells Fargo Bank, N.A.", "Bank"), ("Huntington Bancshares", "Bank"),
+    ("Angel Oak Mortgage Solutions", "Mortgage Lender"), ("Acme Widgets", ""),
+])
+def test_institution_type(company, kind):
+    from jobscraper.classify import institution_type
+    assert institution_type(company) == kind
+    assert institution_type(company, {company: "Non-QM Lender"}) == "Non-QM Lender"
+
+
+def test_jsearch_state_rotation_covers_every_state_once():
+    from datetime import date, timedelta
+    from jobscraper.location import STATES
+    cfg = {"search_terms": ["a"], "jsearch": {"state_terms": ["mortgage"], "rotate_days": 7}}
+    seen = []
+    for d in range(7):
+        qs = aggregators.jsearch_queries(cfg, date(2026, 1, 1) + timedelta(days=d))
+        assert qs[0] == "a in USA"
+        seen += [q.removeprefix("mortgage in ") for q in qs[1:]]
+    assert sorted(seen) == sorted(STATES.values())
+
+
+def test_insurance_underwriter_dropped_but_insurer_cre_kept():
+    j = job("Underwriter"); j.company = "Blue Cross and Blue Shield"
+    assert classify(j) == []
+    j = job("CRE Underwriting Analyst - Real Estate Finance"); j.company = "RGA Reinsurance"
+    assert classify(j)
+
+
+@pytest.mark.parametrize("company", ["Ally Financial", "JPMC Candidate Experience", "Wells Fargo", "PNC"])
+def test_big_banks(company):
+    from jobscraper.classify import institution_type
+    assert institution_type(company) == "Bank"
+
+
+def test_config_excludes_originators():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    rx = exclude_pattern(yaml.safe_load(open("config.yaml")))
+    for t in ["Mortgage Loan Officer", "Senior Loan Officer, Mortgage", "Retail Loan Originator",
+              "Mortgage Loan Consultant", "Home Loan Advisor", "MLO - Remote", "Mortgage Banker",
+              "Consumer Direct Mortgage Banker", "Commercial Loan Officer", "Senior Mortgage Loan Partner",
+              "Mortgage Banking Originator", "Mortgage Origination Leader", "Loan Originator - DSCR",
+              "Sr. Mortgage Lending Officer SAFE Act", "Mortgage Branch Manager", "Branch Manager - Lending",
+              "Regional Sales Manager, Mortgage", "Mortgage Sales Manager", "Director of Mortgage Sales",
+              "VP, Wholesale Sales - Non-QM", "Mortgage Production Manager", "Area Sales Leader, Home Lending",
+              "Wholesale Account Executive", "Non-QM Mortgage Account Executive", "Account Executive - HELOC"]:
+        assert rx.search(t), t
+    for t in ["Loan Officer Assistant", "Mortgage Underwriter", "Loan Processor", "Mortgage Closer",
+              "Chief Credit Officer", "Credit Officer", "Loan Origination Processor",
+              "Construction Loan Administrator",
+              "Underwriting Manager", "Loan Servicing Manager", "Closing Manager"]:
+        assert not rx.search(t), t
+
+
+@pytest.mark.parametrize("loc", ["San Juan, Puerto Rico", "Guaynabo, PR", "Hagatna, Guam", "San Juan, US"])
+def test_territories_excluded(loc):
+    assert is_us(loc) is False
+
+
+def test_washington_state_and_dc_count():
+    assert is_us("Seattle, Washington, US") and is_us("Spokane, WA")
+    assert is_us("Washington, DC") and is_us("Washington, District of Columbia, US")
+
+
+def test_state_searches_cover_50_states_and_dc():
+    from jobscraper.location import STATES
+    assert len(STATES) == 51
+    qs = aggregators.jsearch_queries({"jsearch": {"state_terms": ["x"], "rotate_days": 1}})
+    assert len(qs) == 51 and "x in Puerto Rico" not in qs and "x in District of Columbia" in qs
+
+
+def test_jsearch_daily_cap_and_budget():
+    import yaml
+    from datetime import date, timedelta
+    cfg = yaml.safe_load(open("config.yaml"))
+    days = [len(aggregators.jsearch_queries(cfg, date(2026, 12, 1) + timedelta(d))) for d in range(31)]
+    assert max(days) <= cfg["jsearch"]["max_per_day"]
+    assert sum(days) < 10_000  # fits a 10k/month plan
+    assert len(aggregators.jsearch_queries({"search_terms": ["a"] * 50, "jsearch": {"max_per_day": 7}})) == 7
+
+
+def test_backup_round_trip(tmp_path):
+    from pathlib import Path
+    from jobscraper.backup import pack, unpack
+    src = tmp_path / "src"
+    (src / "jobscraper").mkdir(parents=True)
+    (src / "jobscraper" / "a.py").write_text("x = 1")
+    (src / "config.yaml").write_text("k: v")
+    (src / "data").mkdir()
+    s = Store(str(src / "data" / "jobs.db")); s.upsert([job("Loan Processor")]); s.close()
+    pack(src, tmp_path / "b.b64")
+    dst = tmp_path / "dst"
+    unpack(tmp_path / "b.b64", dst)
+    assert (dst / "jobscraper" / "a.py").read_text() == "x = 1"
+    assert len(Store(str(dst / "data" / "jobs.db")).active("2000-01-01")) == 1
+
+
+# --- marketing sheet ---------------------------------------------------------
+from jobscraper import marketing as mk
+
+
+def contact(company, first, email, loc):
+    city, state, remote = mk.parse_location(loc)
+    return {"company": company, "first": first, "last": "X", "title": "VP", "email": email, "phone": "",
+            "city": city, "state": state, "remote": remote, "keys": mk.company_keys(company)}
+
+
+def test_company_names_match_across_spellings():
+    assert mk.company_keys("CrossCountry Mortgage, LLC")[0] == mk.company_keys("Cross Country Mortgage")[0]
+    assert mk.company_keys("Rocket Mortgage")[1] == mk.company_keys("Rocket Companies")[1] == "rocket"
+    assert mk.company_keys("First Bank")[1] == ""  # too generic to match on its core
+
+
+@pytest.mark.parametrize("loc,expect", [("Columbus, OH", ("columbus", "OH")), ("Columbus, Ohio", ("columbus", "OH")),
+                                        ("Harrisburg PA", ("harrisburg", "PA")), ("Plano, Texas, US", ("plano", "TX")),
+                                        ("San Diego, CA, USA", ("sandiego", "CA"))])
+def test_parse_location(loc, expect):
+    assert mk.parse_location(loc)[:2] == expect
+
+
+def test_each_email_once_with_all_positions():
+    contacts = [contact("Acme Mortgage", f"P{i}", f"p{i}@acme.com", "Austin, TX") for i in range(4)]
+    jobs = [{"company": "Acme Mortgage LLC", "title": f"Underwriter {i}", "location": "Austin, TX"} for i in range(4)]
+    rows = mk.build_rows(jobs, contacts, set(), "2026-12-16")
+    assert len(rows) == 4 and len({r[6] for r in rows}) == 4
+    assert rows[0][7] == "Underwriter 0, Underwriter 1, Underwriter 2, and Underwriter 3"
+
+
+def test_branch_company_matched_by_location():
+    contacts = [contact("CrossCountry Mortgage", "Cle", "a@ccm.com", "Cleveland, OH"),
+                contact("CrossCountry Mortgage", "Col", "b@ccm.com", "Columbus, Ohio"),
+                contact("CrossCountry Mortgage", "Tam", "c@ccm.com", "Tampa, FL")]
+    jobs = [{"company": "Cross Country Mortgage", "title": "Processor", "location": "Cleveland, Ohio, US"},
+            {"company": "CrossCountry Mortgage, LLC", "title": "Closer", "location": "Orlando, FL, US"},
+            {"company": "CrossCountry Mortgage", "title": "Underwriter", "location": "Dallas, TX, US"}]
+    rows = {r[6] or r[1]: r for r in mk.build_rows(jobs, contacts, set(), "2026-12-16")}
+    assert rows["a@ccm.com"][7] == "Processor"          # same city only
+    assert "b@ccm.com" not in rows
+    assert rows["c@ccm.com"][7] == "Closer"             # no Orlando contact, so same state
+    assert rows["Dallas, TX"][2] == "" and rows["Dallas, TX"][7] == "Underwriter"  # nobody in TX
+
+
+def test_excluded_companies_left_off():
+    rows = mk.build_rows([{"company": "DLL", "title": "Credit Analyst", "location": "Wayne, PA"}], [],
+                         {mk.company_keys("DLL")[0]}, "2026-12-16")
+    assert rows == []
+
+
+def test_staffing_agencies_and_job_boards_excluded():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    p = exclude_pattern(yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml")), "exclude_companies")
+    for agency in ["Mission Staffing", "Selby Jennings", "Robert Half", "Relate Search", "gpac",
+                   "Manpower, Inc.", "TalentAlly", "Jobtome", "General Placement Service", "System One"]:
+        assert p.search(agency), agency
+    for lender in ["CrossCountry Mortgage", "Ocean Bank", "Third Federal Career", "Planet Home Lending",
+                   "Hilltop Holdings", "Credit Union Executives Society", "Peoples Bank and Trust",
+                   "Atrium Health Credit Union", "SitusAMC Holdings Corp."]:
+        assert not p.search(lender), lender
+
+
+def test_sales_and_insurance_titles_excluded():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    p = exclude_pattern(yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml")))
+    for t in ["Outbound Mortgage Sales Representative", "Loan Sales Specialist", "Mortgage Banking Officers",
+              "Mortgage Protection Agent", "Junior Underwriter Ocean Marine", "Commercial Auto Underwriter",
+              "Senior Underwriter - Excess Casualty", "Field Underwriter (Remote)", "Senior Life Underwriter",
+              "Mortgage Broker", "Non-QM Mortgage Sales Executive"]:
+        assert p.search(t), t
+    for t in ["Sales Credit Representative (Underwriter)", "Mortgage Underwriter", "Loan Processor",
+              "Commercial Credit Analyst", "Loan Officer Assistant", "Property Loan Closer"]:
+        assert not p.search(t), t
+
+
+def test_contacts_json_round_trip(tmp_path):
+    contacts = [{"company": "CrossCountry Mortgage", "first": "A", "last": "B", "title": "VP", "email": "a@x.com",
+                 "phone": "", "city": "cleveland", "state": "OH", "remote": False,
+                 "keys": mk.company_keys("CrossCountry Mortgage")}]
+    mk.save_contacts(contacts, {"acme"}, tmp_path / "c.json")
+    back, excluded = mk.load_contacts(tmp_path / "c.json")
+    assert back == contacts and excluded == {"acme"}
+
+
+def test_user_removed_list_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    tp, cp = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    assert not tp.search("Chief Lending Officer")
+    for t in ["SVP, Originations", "Senior Mortgage Lender", "Home Loan Representative", "Consumer Lending Specialist",
+              "SBA Banker", "Virtual Banker - Onsite", "Business Relationship Manager", "Member Service Representative",
+              "Credit Union Assistant Manager", "Senior Product Manager", "Senior Equipment Finance Sales",
+              "Senior FHA Healthcare Underwriter", "Regional Mortgage Manager - 100% Remote", "Client Partner"]:
+        assert tp.search(t), t
+    for c in ["DriveTime", "Southeast Toyota Finance", "Community Loans of America", "Equify Financial, LLC",
+              "Fusion Funding", "YouLend", "U.S. Small Business Administration", "Leidos", "Ullico Inc.",
+              "HomeServices of America", "Korn Ferry", "Dexian", "Bullpen", "Mortgage Company", "Stone Management"]:
+        assert cp.search(c), c
+    for t in ["Mortgage Underwriter", "Loan Closing Coordinator", "Assistant Closing Manager-Mortgage",
+              "VP of Lending", "Commercial Credit Analyst", "Loan Officer Assistant"]:
+        assert not tp.search(t), t
+    for c in ["CrossCountry Mortgage", "Dream Finders Homes", "Habitat for Humanity International",
+              "Westcor Global", "Mutual of Omaha Mortgage, Inc.", "Ally Financial", "Rise Real Estate Group"]:
+        assert not cp.search(c), c
+
+
+def test_position_field_reads_as_a_sentence():
+    from jobscraper.marketing import clean_title, join_list, split_positions, add_unique
+    assert join_list([]) == ""
+    assert join_list(["Closer"]) == "Closer"
+    assert join_list(["Underwriter", "Closer"]) == "Underwriter and Closer"
+    assert join_list(["Mortgage Processor", "Loan Officer Assistant",
+                      "Mortgage Lending Loan Officer Assistant", "Closer"]) == \
+        "Mortgage Processor, Loan Officer Assistant, Mortgage Lending Loan Officer Assistant, and Closer"
+    items = []
+    for t in ["Loan Processor", "LOAN PROCESSOR", "Closer"]:
+        add_unique(items, t)
+    assert items == ["Loan Processor", "Closer"]
+    assert split_positions("A Specialist, Project Coordinator, and Senior Closer") == \
+        ["A Specialist", "Project Coordinator", "Senior Closer"]
+    assert split_positions("Underwriter and Processor") == ["Underwriter", "Processor"]
+    assert split_positions("Mortgage Processing and Closing Manager") == ["Mortgage Processing and Closing Manager"]
+    cases = {
+        "Loan Acquisition Specialist at OneMain Financial - Clearwater, Florida": "Loan Acquisition Specialist",
+        "Manager, Mortgage Lending\nReq# 2364": "Mortgage Lending Manager",
+        "Sr. Credit Analyst": "Senior Credit Analyst",
+        "MORTGAGE LOAN PROCESSOR": "Mortgage Loan Processor",
+        "Remote Loan Processor": "Loan Processor",
+        "Underwriting Manager 70072": "Underwriting Manager",
+        "Entry Level | Mortgage Underwriter near Allen Park | Hiring now": "Mortgage Underwriter",
+        "Mortgage Operations - Senior Loan Closer​/Funder": "Senior Loan Closer/Funder",
+        "Commercial Loan Assistant, Sr.": "Senior Commercial Loan Assistant",
+        "Vice President, Mortgage Lending": "Vice President of Mortgage Lending",
+        "Chief Lending Officer": "Chief Lending Officer",
+        "Collateral Processor (Collateral Servicing - Commercial Lending)":
+            "Collateral Processor (Collateral Servicing - Commercial Lending)",
+    }
+    for raw, want in cases.items():
+        assert clean_title(raw) == want, raw
+    # No title may carry a comma, which would break the list grammar.
+    for raw in cases:
+        assert "," not in clean_title(raw)
+
+
+def test_location_field_reads_as_a_sentence():
+    from jobscraper.marketing import format_locations as f
+    assert f("Ithaca, NY (Hybrid)") == "Ithaca, NY"
+    assert f("TX") == "Texas"
+    assert f("Allen Park, MI, Belleville, MI, and MI") == "Allen Park and Belleville, MI"
+    assert f("Corona, CA and Gig Harbor, WA") == "Corona, CA and Gig Harbor, WA"
+    assert f("Jonesboro, AR, Nashville, TN, and Yuma, AZ") == "Jonesboro, AR; Nashville, TN; and Yuma, AZ"
+    assert f("Kansas City, KS, Leawood, KS, and Schaumburg, IL") == "Kansas City and Leawood, KS; and Schaumburg, IL"
+    assert f("CT, New York, NY, and Washington, DC") == "Connecticut; New York, NY; and Washington, DC"
+    assert f("Missouri and Ohio") == "Missouri and Ohio"
+    assert f("Remote") == "Remote"
+    # Formatting is stable when a cell is read back and written again.
+    for t in ["Kansas City and Leawood, KS; and Schaumburg, IL", "Jonesboro, AR; Nashville, TN; and Yuma, AZ"]:
+        assert f(t) == t
+
+
+def test_same_job_on_several_sites_is_one_job():
+    from jobscraper.models import job_key, is_city_spam
+    assert job_key("JMAC Lending", "Government Underwriter 37013") == job_key("JMAC Lending, Inc.", "Government Underwriter")
+    assert job_key("Guild Mortgage", "Originating LOA") == job_key("Guild Mortgage Company LLC", "Originating LOA")
+    assert job_key("OneMain Financial", "Loan Acquisition Specialist at OneMain Financial - Clearwater, Florida") == \
+        job_key("OneMain Financial", "Loan Acquisition Specialist")
+    assert job_key("United Wholesale Mortgage", "Entry Level | Mortgage Underwriter near Allen Park | Hiring now") == \
+        job_key("United Wholesale Mortgage", "Mortgage Underwriter")
+    assert job_key("Acme Bank", "Underwriter") != job_key("Acme Bank", "Senior Underwriter")
+    assert is_city_spam("Jobilize", "ABL Collateral Risk Management 33012")
+    assert not is_city_spam("LinkedIn", "Underwriter 33012")
+
+
+def test_old_history_is_rekeyed_without_losing_first_seen(tmp_path):
+    import sqlite3
+    from jobscraper.store import SCHEMA, Store
+    db = sqlite3.connect(tmp_path / "j.db")
+    db.executescript(SCHEMA)
+    for k, t, src, first in [("a", "Closer 33012", "Jobilize", "2026-12-10"), ("b", "Closer 72401", "Jobilize", "2026-12-12"),
+                             ("c", "Closer - Remote", "LinkedIn", "2026-12-15")]:
+        db.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (k, src, "Acme Mortgage", t, "Miami, FL", "u", "", "", 0, "", "", first, "2026-12-16"))
+    db.commit(); db.close()
+    rows = Store(str(tmp_path / "j.db")).active(since="2026-12-01")
+    assert len(rows) == 1 and rows[0]["first_seen"] == "2026-12-10" and rows[0]["last_seen"] == "2026-12-16"
