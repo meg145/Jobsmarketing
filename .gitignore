@@ -9,3 +9,5 @@ data/contacts.json
 docs/backup/
 data/*.xlsx
 !data/marketing_template.xlsx
+data/brevo_state.json
+data/signature.html

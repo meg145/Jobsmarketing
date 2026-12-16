@@ -484,3 +484,79 @@ def test_old_history_is_rekeyed_without_losing_first_seen(tmp_path):
     db.commit(); db.close()
     rows = Store(str(tmp_path / "j.db")).active(since="2026-12-01")
     assert len(rows) == 1 and rows[0]["first_seen"] == "2026-12-10" and rows[0]["last_seen"] == "2026-12-16"
+
+
+def test_brevo_position_fields_and_articles():
+    from jobscraper.brevo import position_fields, rows_to_contacts, with_article
+    assert with_article("Underwriter") == "an Underwriter"
+    assert with_article("SVP of Credit") == "an SVP of Credit"
+    assert with_article("Unit Manager") == "a Unit Manager"
+    assert with_article("Mortgage Processor") == "a Mortgage Processor"
+    assert with_article("HR Generalist") == "an HR Generalist"
+    plain, a = position_fields("Mortgage Processor, Underwriter, and Closer")
+    assert plain == "Mortgage Processor, Underwriter, and Closer"
+    assert a == "a Mortgage Processor, an Underwriter, and a Closer"
+    rows = [["Bell Bank", "St. Louis, MO", "Ann", "Lee", "VP Ops", "", "Ann@Bell.com", "Underwriter", "2026-12-16"],
+            ["Bell Bank", "", "", "", "", "", "", "Closer", "2026-12-16"],
+            ["Bell Bank", "", "Ann", "", "", "", "ann@bell.com", "Closer", "2026-12-16"]]
+    c = rows_to_contacts(rows)
+    assert len(c) == 1 and c[0]["email"] == "ann@bell.com"
+    assert c[0]["attributes"]["POSITIONS_A"] == "an Underwriter"
+
+
+def test_brevo_campaigns_are_drafts_and_follow_up_rules(tmp_path, monkeypatch):
+    from jobscraper import brevo
+
+    class Fake(brevo.Brevo):
+        def __init__(self):
+            self.calls, self.lists, self.sent = [], {}, set()
+
+        def call(self, method, path, **kw):
+            self.calls.append((method, path, kw.get("json")))
+            body = kw.get("json") or {}
+            if path == "/senders":
+                return {"senders": [{"id": 7, "email": "me@x.com", "active": True}]}
+            if path.startswith("/contacts/attributes/normal/"):
+                return {}
+            if path == "/contacts/attributes":
+                return {"attributes": []}
+            if path.startswith("/smtp/templates?"):
+                return {"templates": [], "count": 0}
+            if path == "/smtp/templates":
+                return {"id": 100 + len(self.calls)}
+            if path.startswith("/smtp/templates/"):
+                return {"subject": "S", "htmlContent": "H", "sender": {"email": "me@x.com", "name": "Meg"}}
+            if path.startswith("/contacts/folders"):
+                return {"folders": [{"id": 1, "name": "Daily Jobs"}]}
+            if path == "/contacts/lists":
+                lid = len(self.lists) + 1
+                self.lists[lid] = set()
+                return {"id": lid}
+            if path == "/contacts/import":
+                self.lists[body["listIds"][0]] |= {c["email"] for c in body["jsonBody"]}
+                return {}
+            if path.endswith("/contacts/add"):
+                self.lists[int(path.split("/")[3])] |= set(body["emails"])
+                return {}
+            if "/contacts?" in path:
+                lid = int(path.split("/")[3])
+                return {"contacts": [{"email": e} for e in self.lists[lid]], "count": len(self.lists[lid])}
+            if path == "/emailCampaigns":
+                assert "scheduledAt" not in body
+                return {"id": 500 + len(self.calls)}
+            if path.startswith("/emailCampaigns/"):
+                return {"status": "sent" if int(path.split("/")[2]) in self.sent else "draft"}
+            raise AssertionError(path)
+
+    monkeypatch.setattr(brevo, "STATE", tmp_path / "state.json")
+    api = Fake()
+    row = lambda e, pos: ["Co", "", "A", "B", "", "", e, pos, ""]
+    d1 = brevo.first_email(api, [row("a@x.com", "Closer"), row("b@x.com", "Closer"), row("c@x.com", "Closer")], "2026-12-01", "me@x.com")
+    assert brevo.first_email(api, [], "2026-12-01", "me@x.com") == d1          # same day: nothing new
+    brevo.first_email(api, [row("c@x.com", "Underwriter")], "2026-12-04", "me@x.com")
+    assert "skipped" in brevo.follow_up(api, "2026-12-08", set())              # not sent yet
+    api.sent.add(d1["campaign"])
+    d = brevo.follow_up(api, "2026-12-08", {"A@x.com"})
+    assert api.lists[d["follow_list"]] == {"b@x.com"}       # replied (a) and newer list (c) left out
+    assert "skipped" in brevo.follow_up(api, "2026-12-08", set())              # only once
+    assert not any(p.endswith("/send") or (j or {}).get("scheduledAt") for _, p, j in api.calls)
