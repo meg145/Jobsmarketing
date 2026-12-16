@@ -122,6 +122,12 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
         log.info("marketing sheet skipped (no %s)", compact)
         return None
     contacts, excluded = marketing.load_contacts(compact)
+    brevo_file = data_dir / "brevo_contacts.json"      # second source: Brevo, for companies not in the master list
+    if brevo_file.exists():
+        extra, _ = marketing.load_contacts(brevo_file)
+        before = len(contacts)
+        contacts = marketing.add_backup_contacts(contacts, extra)
+        log.info("contacts: %d from master list, %d more from Brevo", before, len(contacts) - before)
     rows = marketing.build_rows(todays_jobs, contacts, excluded, today)
     out = Path(args.out) / "marketing" / f"Marketing_List_{today}.xlsx"
     marketing.write_sheet(rows, out, Path(args.db).parent / "marketing_template.xlsx")

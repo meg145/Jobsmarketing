@@ -574,3 +574,12 @@ def test_brevo_campaigns_are_drafts_and_follow_up_rules(tmp_path, monkeypatch):
     assert brevo._state()["campaigns"][-1]["follow_campaign"] == 0
     assert brevo.due_follow_ups(api, "2026-12-30") == []
     assert not any(p.endswith("/send") or (j or {}).get("scheduledAt") for _, p, j in api.calls)
+
+
+def test_brevo_contacts_only_fill_companies_missing_from_master():
+    from jobscraper.marketing import add_backup_contacts, company_keys
+    mk = lambda co, e: {"company": co, "email": e, "keys": company_keys(co)}
+    master = [mk("Bell Bank", "a@bell.bank")]
+    brevo = [mk("Bell Bank", "b@bell.bank"), mk("Acme Lending", "c@acme.com"), mk("Acme Lending LLC", "c@acme.com")]
+    out = add_backup_contacts(master, brevo)
+    assert [c["email"] for c in out] == ["a@bell.bank", "c@acme.com"]

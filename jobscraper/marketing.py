@@ -134,6 +134,21 @@ def load_contacts(path: Path) -> tuple[list[dict], set[str]]:
     return contacts, set(data["excluded"])
 
 
+def add_backup_contacts(primary: list[dict], backup: list[dict]) -> list[dict]:
+    """The master list first; a backup source (Brevo) only fills in companies the master list has no one for."""
+    have_full = {c["keys"][0] for c in primary}
+    have_core = {c["keys"][1] for c in primary if c["keys"][1]}
+    emails = {c["email"].lower() for c in primary}
+    out = list(primary)
+    for c in backup:
+        full, core = c["keys"]
+        if full in have_full or (core and core in have_core) or c["email"].lower() in emails:
+            continue
+        emails.add(c["email"].lower())
+        out.append(dict(c, source="brevo"))
+    return out
+
+
 class ContactIndex:
     def __init__(self, contacts: list[dict]):
         self.by_full, self.by_core = defaultdict(list), defaultdict(list)

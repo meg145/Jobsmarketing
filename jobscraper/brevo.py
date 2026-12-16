@@ -331,11 +331,37 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
     return made
 
 
+BREVO_CONTACTS = STATE.parent / "brevo_contacts.json"
+
+
+def export_contacts(api: Brevo, out: Path = BREVO_CONTACTS) -> int:
+    """Save Brevo's business contacts (those with a company name, not blocklisted) in the same
+    shape as contacts.json, so they can back up the master list when matching jobs to contacts."""
+    from .marketing import parse_location
+    rows, off = [], 0
+    while True:
+        page = api.call("GET", f"/contacts?limit=1000&offset={off}")
+        for c in page.get("contacts", []):
+            a = c.get("attributes", {})
+            if c.get("emailBlacklisted") or not a.get("COMPANY_NAME") or "@" not in c.get("email", ""):
+                continue
+            city, state, remote = parse_location(a.get("OFFICE_LOCATION") or "")
+            rows.append({"company": str(a["COMPANY_NAME"]).strip(), "first": a.get("FIRSTNAME") or "",
+                         "last": a.get("LASTNAME") or "", "title": a.get("JOB_TITLE") or "",
+                         "email": c["email"].lower(), "phone": "", "city": city, "state": state, "remote": remote})
+        off += 1000
+        if off >= page.get("count", 0) or not page.get("contacts"):
+            break
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"contacts": rows, "excluded": []}))
+    return len(rows)
+
+
 def main(argv=None) -> None:
     import argparse
     import openpyxl
     p = argparse.ArgumentParser(prog="python -m jobscraper.brevo")
-    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule"])
+    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export"])
     p.add_argument("--plan", help="for schedule: JSON file [{campaign, first_at, follow_at}] (times with offset)")
     p.add_argument("--day", default=date.today().isoformat())
     p.add_argument("--sheet", help="marketing sheet .xlsx (for first)")
@@ -356,6 +382,8 @@ def main(argv=None) -> None:
             Path(a.out).write_text("\n".join(sorted({e for d in due for e in d["emails"]})))
         res = {"due": bool(due), "since": min((d["sent"] for d in due), default=None),
                "batches": [{k: d[k] for k in ("day", "batch", "of", "sent")} | {"emails": len(d["emails"])} for d in due]}
+    elif a.step == "export":
+        res = {"brevo_contacts": export_contacts(api)}
     elif a.step == "schedule":
         st = _state()
         res = []

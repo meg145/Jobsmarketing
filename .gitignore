@@ -11,3 +11,4 @@ data/*.xlsx
 !data/marketing_template.xlsx
 data/brevo_state.json
 data/signature.html
+data/brevo_contacts.json
