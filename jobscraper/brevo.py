@@ -33,7 +33,7 @@ def with_article(title: str) -> str:
     t = title.strip()
     if not t:
         return t
-    first = re.split(r"[\s/,-]", t, 1)[0]
+    first = re.split(r"[\s/,-]", t, maxsplit=1)[0]
     letters = re.sub(r"[^A-Za-z]", "", first)
     if letters.isupper() and 2 <= len(letters) <= 4:       # acronym: AVP, SVP, HR, QC, MLO
         an = letters[0] in _AN_LETTERS
@@ -109,10 +109,10 @@ class Brevo:
             raise RuntimeError(f"Brevo {method} {path}: {r.status_code} {r.text[:300]}")
         return r.json() if r.text.strip() else {}
 
-    def sender(self, email: str) -> dict:
+    def sender(self, email: str, name: str = "Meg Reilly") -> dict:
         for s in self.call("GET", "/senders").get("senders", []):
             if s["email"].lower() == email.lower() and s.get("active", True):
-                return {"id": s["id"]}
+                return {"name": name or s["name"], "email": s["email"]}
         raise RuntimeError(f"No active Brevo sender for {email}")
 
     def ensure_attributes(self) -> None:
@@ -146,12 +146,25 @@ class Brevo:
         return self.call("POST", "/contacts/folders", json={"name": name})["id"]
 
     def make_list(self, name: str, contacts: list[dict]) -> int:
-        lid = self.call("POST", "/contacts/lists", json={"name": name, "folderId": self.folder()})["id"]
+        lid = self.list_id(name) or self.call("POST", "/contacts/lists", json={"name": name, "folderId": self.folder()})["id"]
         for i in range(0, len(contacts), 500):
             self.call("POST", "/contacts/import", json={
                 "jsonBody": contacts[i:i + 500], "listIds": [lid],
                 "updateExistingContacts": True, "emptyContactsAttributes": False})
         return lid
+
+    def list_id(self, name: str) -> int | None:
+        """An existing list with this name (so a re-run after an error does not make a second one)."""
+        fid = self.folder()
+        off = 0
+        while True:
+            page = self.call("GET", f"/contacts/folders/{fid}/lists?limit=50&offset={off}")
+            for l in page.get("lists", []):
+                if l["name"] == name:
+                    return l["id"]
+            off += 50
+            if off >= page.get("count", 0):
+                return None
 
     def list_emails(self, lid: int) -> set[str]:
         out, off = set(), 0
@@ -167,8 +180,8 @@ class Brevo:
         t = self.template(template_id)            # current (possibly hand-edited) template
         sender = {"email": t["sender"]["email"], "name": t["sender"].get("name") or "Meg Reilly"}
         body = {"name": name, "subject": t["subject"], "htmlContent": t["htmlContent"],
-                "sender": sender, "replyTo": t.get("replyTo") or sender["email"],
-                "recipients": {"listIds": [list_id]}, "tag": tag, "inlineImageActivation": False}
+                "sender": sender, "replyTo": t["replyTo"] if re.fullmatch(r"[^@\s\[\]]+@[^@\s]+\.[a-z]{2,}", t.get("replyTo") or "", re.I) else sender["email"],
+                "recipients": {"listIds": [list_id]}, "inlineImageActivation": False}
         return self.call("POST", "/emailCampaigns", json=body)["id"]       # no scheduledAt -> draft
 
     def campaign(self, cid: int) -> dict:
@@ -236,7 +249,8 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> dict:
         d["follow_campaign"] = 0
         _save(st)
         return {"skipped": "nobody left to follow up with"}
-    lid = api.call("POST", "/contacts/lists", json={"name": f"Daily Jobs {day} - follow-up", "folderId": api.folder()})["id"]
+    name = f"Daily Jobs {day} - follow-up"
+    lid = api.list_id(name) or api.call("POST", "/contacts/lists", json={"name": name, "folderId": api.folder()})["id"]
     emails = sorted(keep)
     for i in range(0, len(emails), 150):
         api.call("POST", f"/contacts/lists/{lid}/contacts/add", json={"emails": emails[i:i + 150]})

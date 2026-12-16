@@ -526,6 +526,8 @@ def test_brevo_campaigns_are_drafts_and_follow_up_rules(tmp_path, monkeypatch):
                 return {"id": 100 + len(self.calls)}
             if path.startswith("/smtp/templates/"):
                 return {"subject": "S", "htmlContent": "H", "sender": {"email": "me@x.com", "name": "Meg"}}
+            if "/lists?" in path:
+                return {"lists": [], "count": 0}
             if path.startswith("/contacts/folders"):
                 return {"folders": [{"id": 1, "name": "Daily Jobs"}]}
             if path == "/contacts/lists":
