@@ -353,6 +353,57 @@ def save_outlook_drafts(day: str, contacts: list[dict]) -> Path | None:
     return out
 
 
+# --- "not interested": pause the job emails, keep them for mass mailers ---------------
+# Replies the user files in Outlook "remove from marketing list" pause that person's daily job
+# emails and follow-ups for PAUSE_DAYS from the reply date. They stay in Brevo and on every other
+# list, so mass mailers still reach them, and they come back automatically when the pause ends.
+
+PAUSED = STATE.parent / "paused.json"
+PAUSE_DAYS = 90
+
+
+def _paused_all() -> dict:
+    return json.loads(PAUSED.read_text()) if PAUSED.exists() else {}
+
+
+def pause(emails_with_dates: dict[str, str], days: int = PAUSE_DAYS) -> dict:
+    """{email: reply date YYYY-MM-DD} -> recorded with an end date; a later reply extends the pause."""
+    p = _paused_all()
+    for e, d in emails_with_dates.items():
+        until = (date.fromisoformat(d[:10]) + timedelta(days=days)).isoformat()
+        e = e.strip().lower()
+        if until > p.get(e, {}).get("until", ""):
+            p[e] = {"since": d[:10], "until": until}
+    PAUSED.write_text(json.dumps(p, indent=1))
+    return p
+
+
+def paused(today: str | None = None) -> set[str]:
+    today = today or date.today().isoformat()
+    return {e for e, v in _paused_all().items() if v["until"] > today}
+
+
+def unschedule_paused(api: Brevo, today: str | None = None) -> list[str]:
+    """Take paused people out of any first-email or follow-up list that has not been sent yet."""
+    st, gone = _state(), []
+    stop = paused(today)
+    if not stop:
+        return gone
+    lists = []
+    for c in st["campaigns"]:
+        lists.append((c["campaign"], c["list"]))
+        if c.get("follow_campaign"):
+            lists.append((c["follow_campaign"], c["follow_list"]))
+    for cid, lid in lists:
+        if api.campaign(cid).get("status") == "sent":
+            continue
+        hit = sorted(api.list_emails(lid) & stop)
+        if hit:
+            api.call("POST", f"/contacts/lists/{lid}/contacts/remove", json={"emails": hit})
+            gone += hit
+    return gone
+
+
 def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch_size: int = BATCH_SIZE,
                 sleep=None) -> list[dict]:
     """Import the day's contacts into "Daily Jobs <day>", then make one draft per batch of batch_size
@@ -361,7 +412,8 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
     st = setup(api, sender_email)
     if day in st["days"]:
         return [c for c in st["campaigns"] if c["day"] == day]
-    contacts = rows_to_contacts(rows)
+    stop = paused(day)
+    contacts = [c for c in rows_to_contacts(rows) if c["email"] not in stop]
     if not contacts:
         return []
     master = api.make_list(f"Daily Jobs {day}", contacts)
@@ -429,7 +481,7 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
         for c in st["campaigns"]:
             if sent.get(c["campaign"], "") > mine:
                 newer |= api.list_emails(c["list"])
-        keep = sorted(set(d["emails"]) - newer - replied)
+        keep = sorted(set(d["emails"]) - newer - replied - paused(today))
         entry = next(c for c in st["campaigns"] if c["campaign"] == d["campaign"])
         if not keep:
             entry["follow_campaign"] = 0
@@ -478,7 +530,8 @@ def main(argv=None) -> None:
     import argparse
     import openpyxl
     p = argparse.ArgumentParser(prog="python -m jobscraper.brevo")
-    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export", "learn"])
+    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export", "learn", "pause"])
+    p.add_argument("--pauses", help="for pause: JSON file {email: reply date} from the 'remove from marketing list' folder")
     p.add_argument("--plan", help="for schedule: JSON file [{campaign, first_at, follow_at}] (times with offset)")
     p.add_argument("--day", default=date.today().isoformat())
     p.add_argument("--sheet", help="marketing sheet .xlsx (for first)")
@@ -502,6 +555,10 @@ def main(argv=None) -> None:
             Path(a.out).write_text("\n".join(sorted({e for d in due for e in d["emails"]})))
         res = {"due": bool(due), "since": min((d["sent"] for d in due), default=None),
                "batches": [{k: d[k] for k in ("day", "batch", "of", "sent")} | {"emails": len(d["emails"])} for d in due]}
+    elif a.step == "pause":
+        if a.pauses:
+            pause(json.loads(Path(a.pauses).read_text()))
+        res = {"paused_now": sorted(paused(a.day)), "taken_out_of_unsent_batches": unschedule_paused(api, a.day)}
     elif a.step == "learn":
         res = learn_bounces(api)
     elif a.step == "export":

@@ -14,7 +14,7 @@ from pathlib import Path
 
 INCLUDE = ["jobscraper", "tests", "config.yaml", "requirements.txt", "README.md", ".gitignore",
            ".github", "data/jobs.db", "data/marketing_template.xlsx",
-           "data/brevo_state.json", "data/signature.html", "data/blocked_domains.json"]  # Brevo ids + email signature, no contacts
+           "data/brevo_state.json", "data/signature.html", "data/blocked_domains.json", "data/paused.json"]  # Brevo ids + email signature, no contacts
 SKIP = {"__pycache__", ".pytest_cache"}
 
 

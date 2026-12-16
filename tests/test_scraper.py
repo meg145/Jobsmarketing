@@ -611,3 +611,13 @@ def test_outlook_job_alerts_become_jobs(tmp_path, monkeypatch):
     assert len(jobs) == 1 and jobs[0].url.endswith("jk=c04be6b46274ccc7")
     assert jobs[0].posted_at == "2026-12-16" and classify(jobs[0])
     assert email_alerts.fetch({}, day="2026-12-17") == []
+
+
+def test_not_interested_pauses_job_emails_for_90_days(tmp_path, monkeypatch):
+    from jobscraper import brevo
+    monkeypatch.setattr(brevo, "PAUSED", tmp_path / "paused.json")
+    brevo.pause({"Ann@Bank.com": "2026-12-16T15:00:00Z"})
+    assert brevo.paused("2027-01-10") == {"ann@bank.com"}
+    assert brevo.paused("2027-03-16") == set()                      # 90 days later: back on the list
+    brevo.pause({"ann@bank.com": "2026-10-01"})                     # an older reply never shortens it
+    assert brevo._paused_all()["ann@bank.com"]["until"] == "2027-03-16"
