@@ -243,6 +243,27 @@ def _wait_for_import(api: Brevo, lid: int, expected: int, sleep=None) -> list[st
     return api.list_emails(lid)
 
 
+def bounce_risky(api: Brevo, emails: list[str]) -> set[str]:
+    """Addresses not worth sending to: any past hard bounce, or 2+ soft bounces and never delivered.
+    Mostly company mail servers that filter bulk email; sending to them only raises the bounce rate."""
+    import urllib.parse
+    from concurrent.futures import ThreadPoolExecutor
+
+    def check(e):
+        try:
+            st = api.call("GET", f"/contacts/{urllib.parse.quote(e)}/campaignStats")
+        except Exception:
+            return None
+        hard = len(st.get("hardBounces") or [])
+        soft = len(st.get("softBounces") or [])
+        dl = st.get("delivered")
+        delivered = len(dl) if isinstance(dl, list) else 0
+        return e if hard or (soft >= 2 and not delivered) else None
+
+    with ThreadPoolExecutor(6) as ex:
+        return {e for e in ex.map(check, emails) if e}
+
+
 def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch_size: int = BATCH_SIZE,
                 sleep=None) -> list[dict]:
     """Import the day's contacts into "Daily Jobs <day>", then make one draft per batch of batch_size
@@ -257,6 +278,8 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
     master = api.make_list(f"Daily Jobs {day}", contacts)
     sendable = _wait_for_import(api, master, len(contacts), sleep)
     order = [c["email"] for c in contacts if c["email"] in sendable]          # keep sheet order (by company)
+    risky = bounce_risky(api, order)
+    order = [e for e in order if e not in risky]
     chunks = [order[i:i + batch_size] for i in range(0, len(order), batch_size)]
     made = []
     for n, chunk in enumerate(chunks, 1):
@@ -266,7 +289,8 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
         made.append({"day": day, "batch": n, "of": len(chunks), "list": lid, "campaign": cid, "contacts": len(chunk)})
         st["campaigns"].append(made[-1])
         _save(st)
-    st["days"][day] = {"list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks)}
+    st["days"][day] = {"list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks),
+                       "skipped_bouncers": len(risky)}
     _save(st)
     return made
 
