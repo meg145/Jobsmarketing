@@ -101,7 +101,22 @@ LENDER = re.compile(
     r"\bbank|banc|credit union|\bf?cu\b|federal credit|savings|mortgage|home ?loans?|lending|\blender|\bloans?\b|"
     r"servicing|financial|finance|capital|funding|\bcredit\b|farm credit|trust company|\btitle\b|escrow|"
     r"fannie mae|freddie mac|ginnie mae|federal home loan|newrez|rocket|mr\.? cooper|carrington|freedom|pennymac|loancare|"
-    r"shellpoint|cenlar|dovenmuehle|nationstar|sofi|figure|\buwm\b|united wholesale",
+    r"shellpoint|cenlar|dovenmuehle|nationstar|sofi|figure|\buwm\b|united wholesale|"
+    # Employer types the user works with (Dec 17): brokers, hard/private money, title, BPO, servicers,
+    # TPR / due-diligence firms, HELOC and non-QM lenders, investment firms that lend.
+    r"\bbrokers?\b|brokerage|hard money|private money|private credit|private lend|\bdebt\b|\babstract\b|settlement|closing services|"
+    r"lender services|loan services|mortgage services|lending services|fulfillment services|diligence|third[- ]party review|\btpr\b|valuation|"
+    r"\bbpo\b|outsourc|sutherland|firstsource|infosys bpm|wipro|mphasis|digital risk|covius|clayton|consolidated analytics|situsamc|"
+    r"\bamc\b|opus capital|recovco|inglet blair|canopy financial|metasource|mortgage connect|incenter|allied solutions|"
+    r"selene|rushmore|specialized loan|\bsls\b|planet home|fay servicing|bsi financial|onity|\bphh\b|midland mortgage|gregory funding|"
+    r"fci lender|statebridge|servicemac|loancare|newrez|ocwen|cardinal financial|"
+    r"spring ?eq|\bpoint\b|hometap|unlock|splash|achieve|\baven\b|"
+    r"angel oak|deephaven|acra|verus|nqm|champions funding|a&d mortgage|defy|change lending|sprout|newfi|arc home|kind lending|"
+    r"homexpress|citadel servicing|logan finance|lendsure|oaktree funding|excelerate|emporium|quontic|real tpo|"
+    r"jpm|jp ?morgan|chase|citi|wells fargo|pnc|truist|regions|huntington|keybank|keycorp|fifth third|\btd\b|hsbc|usaa|"
+    r"citizens|first citizens|m&t|santander|ally|capital one|u\.?s\.? bank|bmo|zions|comerica|synovus|webster|valley national|"
+    r"state street|nomura|credit agricole|cr[eé]dit agricole|bnp|barclays|"
+    r"\bbanc|bancorp|bankers|\bfsb\b|\bnatbk\b",
     re.I)
 # Exceptions to TITLE_EXCLUDE for lending work that uses the same words.
 EXCLUDE_EXCEPT = re.compile(

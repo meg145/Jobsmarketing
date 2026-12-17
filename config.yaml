@@ -58,6 +58,12 @@ search_terms:
   - commercial loan underwriter
   - commercial loan closer
   - commercial loan servicing specialist
+  # Employer types the user works with (Dec 17)
+  - hard money lender
+  - private money lender loan processor
+  - mortgage due diligence underwriter
+  - mortgage BPO underwriter
+  - mortgage broker loan processor
 
 # Job titles to leave out (regular expressions, case-insensitive). Sales and
 # origination roles are excluded; support roles such as "Loan Officer

@@ -717,3 +717,13 @@ def test_wanted_role_families_at_lenders(title):
 def test_generic_roles_need_a_lender(company, title):
     j = job(title); j.company = company
     assert classify(j) == []
+
+
+@pytest.mark.parametrize("company", [
+    "Smith Mortgage Brokers", "ABC Hard Money Lending", "Patriot Private Money", "First American Title", "Lakeside Abstract",
+    "Sutherland Global", "Consolidated Analytics", "Covius", "Selene Finance", "LoanCare", "Spring EQ", "Angel Oak Mortgage",
+    "Deephaven Mortgage", "Acra Lending", "Opus Capital Markets Consultants", "Recovco"])
+def test_generic_roles_pass_at_users_employer_types(company):
+    for title in ["Closing Specialist", "Document Control Specialist", "Compliance Analyst", "Collections Specialist"]:
+        j = job(title); j.company = company
+        assert classify(j), (company, title)
