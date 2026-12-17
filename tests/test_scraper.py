@@ -791,3 +791,22 @@ def test_hr_contacts_cover_jobs_with_no_local_contact():
     assert [c["email"] for c in ContactIndex.for_job(cs, "Dallas, TX")] == ["a@acme.com"]       # local first
     assert [c["email"] for c in ContactIndex.for_job(cs, "Miami, FL")] == ["b@acme.com"]        # no one in FL -> HR
     assert [c["email"] for c in ContactIndex.for_job(cs, "United States")] == ["b@acme.com"]
+
+
+def test_only_mortgage_fintech():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern, HOME_LENDING
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    co, mo = exclude_pattern(cfg, "exclude_companies"), exclude_pattern(cfg, "mortgage_only_companies")
+    for c in ["Affirm", "Enova", "Happy Money", "ClarityPay", "PowerPay", "Brex", "Capchase"]:
+        assert co.search(c), c
+    for c in ["SoFi", "Figure", "Better", "Rocket Mortgage", "Pylon", "Tomo", "Hometap", "Habitat for Humanity International"]:
+        assert not co.search(c) and not mo.search(c), c
+    assert mo.search("Upstart") and HOME_LENDING.search("HELOC Processor") and not HOME_LENDING.search("Senior Credit Analyst")
+
+
+@pytest.mark.parametrize("company", ["Habitat for Humanity of Greater Atlanta", "Neighborhood Housing Services of Chicago",
+                                     "NeighborWorks America", "Self-Help Ventures Fund", "Boston Community Loan Fund"])
+def test_nonprofit_housing_lenders_count_as_lenders(company):
+    j = job("Closing Specialist"); j.company = company
+    assert classify(j), company

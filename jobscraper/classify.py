@@ -116,7 +116,9 @@ LENDER = re.compile(
     r"jpm|jp ?morgan|chase|citi|wells fargo|pnc|truist|regions|huntington|keybank|keycorp|fifth third|\btd\b|hsbc|usaa|"
     r"citizens|first citizens|m&t|santander|ally|capital one|u\.?s\.? bank|bmo|zions|comerica|synovus|webster|valley national|"
     r"state street|nomura|credit agricole|cr[eé]dit agricole|bnp|barclays|"
-    r"\bbanc|bancorp|bankers|\bfsb\b|\bnatbk\b",
+    r"\bbanc|bancorp|bankers|\bfsb\b|\bnatbk\b|"
+    # Nonprofit and HUD-related housing lenders (user, Dec 17)
+    r"habitat for humanity|neighborhood housing|neighborworks|housing partnership|housing finance|community development|\bcdfi\b|loan fund|self-help|\bhud\b",
     re.I)
 # Exceptions to TITLE_EXCLUDE for lending work that uses the same words.
 EXCLUDE_EXCEPT = re.compile(
