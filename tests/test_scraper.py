@@ -826,3 +826,5 @@ def test_current_clients_are_never_marketed(tmp_path, monkeypatch):
     m.write_marketing_sheet(args, [{"company": "Acme Mortgage", "title": "Underwriter", "location": "Dallas, TX",
                                     "posted_at": "2026-12-17"}], "2026-12-17")
     assert got["rows"] == []
+    flags = json.loads((tmp_path / "client_flags" / "2026-12-17.json").read_text())
+    assert [f["company"] for f in flags] == ["Acme Mortgage"]          # flagged for the user instead

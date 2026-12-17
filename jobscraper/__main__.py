@@ -137,8 +137,15 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
     # Current clients (private: data/clients.json, never in config or the public backup)
     cf = Path(args.db).parent / "clients.json"
     clients = (exclude_pattern({"c": json.loads(cf.read_text()).get("companies", [])}, "c") if cf.exists() else None)
-    if clients:   # current clients with open searches are never marketed to
+    if clients:   # current clients are never emailed automatically: their jobs are flagged for the user instead
+        flagged = [j for j in todays_jobs if clients.search(j.get("company") or "")]
         todays_jobs = [j for j in todays_jobs if not clients.search(j.get("company") or "")]
+        flag_file = Path(args.db).parent / "client_flags" / f"{today}.json"
+        flag_file.parent.mkdir(parents=True, exist_ok=True)
+        flag_file.write_text(json.dumps([{k: j.get(k, "") for k in ("company", "title", "location", "url", "posted_at")}
+                                         for j in flagged], indent=1))
+        if flagged:
+            log.info("client jobs flagged for the user (not marketed): %d -> %s", len(flagged), flag_file)
     brevo_file = data_dir / "brevo_contacts.json"      # second source: Brevo, for companies not in the master list
     if brevo_file.exists():
         extra, _ = marketing.load_contacts(brevo_file)
