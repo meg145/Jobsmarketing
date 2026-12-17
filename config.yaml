@@ -89,6 +89,13 @@ exclude_titles:
   - '\b(life|health|surety|cyber|liability|e&s|excess|specialty lines) underwriter'
   - '\b(commercial|personal) lines\b|\bsmall commercial underwriter|\bsurety\b|\bcommercial bond\b|\bbond underwriter'
 
+  # Sales and loan-officer roles hidden behind reworded titles (Dec 17 review)
+  - '\brealtors?\b|realtor relations|\bsigning agents?\b|\bnotary\b|\bproducer\b|origination specialist|lending associate: drive growth'
+  - '\bgrowth (advisor|partner)\b|\bmortgage growth\b|lending (& )?growth advisor|relationship (builder|& growth)|growth & relationship|growth & lending|relationship-focused'
+  - '\b(mortgage solutions|relationship) (advisor|expert)\b|loan solutions specialist|customer growth specialist|\blending sales\b|\bsales (assistant|team)\b|account manager|market manager|branch supervisor|lending growth\b'
+  # Not lending roles
+  - 'financial aid|student loan|stress testing|business strategy|business analyst|implementation lead|vacancy associate'
+
 # Employers to leave out (regular expressions, case-insensitive, matched against
 # the company name): staffing agencies, recruiters, and job boards that post
 # under their own name instead of the hiring lender's.
@@ -125,6 +132,10 @@ exclude_companies:
   - 'small business administration|department of|\bstate jobs\b|^county of|^city of|leidos|chickasaw nation industries|maximus\b|booz allen'
   # Insurance companies, wealth firms, property management, real estate brokerages
   - 'ullico|flagship financial group|property management|^stone management$|homeservices|coldwell banker|keller williams|re/?max|century 21|sotheby|realty|real estate exchange'
+  # Not lenders: trade credit at manufacturers/energy/health, ratings, timeshare, dealers, job boards, staffing (Dec 17 review)
+  - 'hoyt archery|invista|koch industries|mity-lite|norton healthcare|pbf energy|primex plastics|rdo equipment|^shift hr$|^smart care$|stauffer glove|global industrial|myers and stauffer|fitch group|^coface$|^chs( inc)?$|agupdate'
+  - 'crossing hurdles|naukri|energy jobline|private job board|mcajobboard|certified mobile notary|alamosa citizen|springfield lasers|all state fastener|kendall cadillac|far inspections|windows usa|^yamaha|^arivo$|university system|massmutual|coinbase|^plaid|national urban league|bh management|^somewhere$|rtrsells'
+  - 'tgg accounting|compass pointe|lewis james|tenth mountain|^the vab$|symicor|long ridge partners|burnssearch|^isn corp|e and e it|iconma|saransh|zillion technologies|^ampcus|atr international|nesco resource'
 
 # How many days back to look on sources that support it.
 max_age_days: 7

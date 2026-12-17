@@ -654,3 +654,37 @@ def test_company_wide_pause(tmp_path, monkeypatch):
     brevo.pause({"@prmg.net": "2026-12-16"})
     stop = brevo.paused("2026-12-20")
     assert brevo.is_paused("Kpisha@PRMG.net", stop) and not brevo.is_paused("a@uwm.com", stop)
+
+
+def test_lending_only_review_dec17():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for t in ["Mortgage Growth Advisor – North IL & WI", "Mortgage Lending Relationship Builder | Commission Eligible",
+              "Realtors/Mortgage Professionals", "Remote CRE Mortgage Producer: Originate & Close",
+              "Loan Solutions Specialist — Growth, Incentives & Impact", "Student Loan Operations & Financial Aid Specialist",
+              "Mortgage Loan Signing Agent Jobs", "Business Strategy Lead Analyst, Personal Loans and Lines"]:
+        assert titles.search(t), t
+    for c in ["Koch Industries Inc.", "PBF Energy", "Fitch Group", "Coface", "Certified Mobile Notary",
+              "Kendall Cadillac", "Long Ridge Partners", "Coinbase, Inc."]:
+        assert co.search(c), c
+    for t in ["Reverse Mortgage Closer — Growth", "Consumer Lending Underwriting & Growth Leader",
+              "Commercial Loan Operations & Relationship Specialist", "Loan Processor — Growth‑Focused Lending Role",
+              "Mortgage Loan Officer Assistant", "Senior Credit Officer", "Chief Lending Officer", "Credit Analyst I"]:
+        assert not titles.search(t), t
+    for c in ["Glacier Bancorp, Inc.", "Farmer Mac", "SoFi", "Figure", "Regions Bank", "Origence"]:
+        assert not co.search(c), c
+
+
+@pytest.mark.parametrize("company,title", [
+    ("First American Title", "Title Processor"), ("Fidelity National Title", "Title Examiner"),
+    ("Old Republic Title", "Escrow Officer"), ("Stewart Title", "Title Closer"),
+    ("Title Resources", "Commercial Title Processor"), ("Westgate Resorts", "Mortgage Title Processor (Deeding)")])
+def test_title_and_escrow_jobs_kept(company, title):
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    j = job(title); j.company = company
+    assert classify(j)
+    assert not exclude_pattern(cfg).search(title) and not exclude_pattern(cfg, "exclude_companies").search(company)

@@ -51,7 +51,10 @@ LENDING_TITLE = re.compile(
     r"(director|head|vp|vice president) (of )?credit\b|chief credit|"
     r"wholesale account (executive|manager)|correspondent (lending|account|client|sales|relationship|underwrit|purchase|loan)|"
     r"asset[- ]based|\babl\b|field exam|collateral (analyst|examiner)|indirect (lending|dealer)|"
-    r"home equity|\bheloc\b",
+    r"home equity|\bheloc\b|"
+    # Title and escrow work on real estate loans (the user wants these)
+    r"\btitle (processor|examiner|closer|closing|officer|searcher|clerk|curative|coordinator|abstractor|specialist|production|analyst|assistant|agent)|"
+    r"\bescrow (officer|assistant|processor|coordinator|closer|specialist|manager)",
     re.I,
 )
 
