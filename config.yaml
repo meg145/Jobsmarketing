@@ -157,6 +157,8 @@ exclude_companies:
   - 'hoyt archery|invista|koch industries|mity-lite|norton healthcare|pbf energy|primex plastics|rdo equipment|^shift hr$|^smart care$|stauffer glove|global industrial|myers and stauffer|fitch group|^coface$|^chs( inc)?$|agupdate'
   - 'crossing hurdles|naukri|energy jobline|private job board|mcajobboard|certified mobile notary|alamosa citizen|springfield lasers|all state fastener|kendall cadillac|far inspections|windows usa|^yamaha|^arivo$|university system|massmutual|coinbase|^plaid|national urban league|bh management|^somewhere$|rtrsells'
   - 'tgg accounting|compass pointe|lewis james|tenth mountain|^the vab$|symicor|long ridge partners|burnssearch|^isn corp|e and e it|iconma|saransh|zillion technologies|^ampcus|atr international|nesco resource'
+  # Big banks that never answer (user, Dec 17)
+  - 'jp ?morgan|\bjpmc\b|\bchase\b|^bank of america|\bbofa\b|morgan stanley'
 
 # Marketing sheet: only jobs posted within this many days (older ones found today are not marketed).
 marketing_posted_within_days: 3

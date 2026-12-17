@@ -759,3 +759,14 @@ def test_marketing_sheet_skips_old_postings_and_recent_contacts(tmp_path, monkey
     rows = captured["rows"]
     assert [r[6] for r in rows] == ["new@acme.com"]           # yesterday's contact left out
     assert rows[0][7] == "Mortgage Underwriter"                # the Dec 1 posting is not marketed
+
+
+def test_big_banks_that_never_answer_are_left_off():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    co = exclude_pattern(yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml")), "exclude_companies")
+    for c in ["JPMorgan Chase", "JP Morgan Chase", "JPMorganChase", "JPMC Candidate Experience page", "Chase",
+              "Bank of America", "Bank of America Corporation", "BofA Securities", "Morgan Stanley"]:
+        assert co.search(c), c
+    for c in ["Chesapeake Bank", "First National Bank of America", "Bank of the West", "America First Credit Union", "Morgan Federal Credit Union"]:
+        assert not co.search(c), c
