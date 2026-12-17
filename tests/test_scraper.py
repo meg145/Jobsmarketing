@@ -226,6 +226,23 @@ def test_insurance_underwriter_dropped_but_insurer_cre_kept():
     assert classify(j)
 
 
+@pytest.mark.parametrize("company,title", [
+    ("EMC Insurance Companies", "Commercial Underwriter"),
+    ("Utica Mutual Insurance Company", "Small Commercial Underwriter (Hybrid)"),
+    ("AXA XL", "Senior Underwriter, Commercial Bond"), ("Beazley", "Underwriter - US Safeguard"),
+    ("Acrisure", "Underwriter"), ("LWCC", "Associate Underwriter"), ("Risk Strategies", "Underwriter 66062"),
+    ("Sentara Healthcare", "Senior Underwriter - Remote"),
+    ("00200 CNA Financial Corporation", "Surety Underwriting Associate | 1-Year Path to Underwriter")])
+def test_insurer_underwriters_dropped(company, title):
+    j = job(title); j.company = company
+    assert classify(j) == []
+
+
+def test_insurer_owned_mortgage_lender_kept():
+    j = job("Non-QM Underwriter"); j.company = "Acrisure Mortgage LLC"
+    assert classify(j)
+
+
 @pytest.mark.parametrize("company", ["Ally Financial", "JPMC Candidate Experience", "Wells Fargo", "PNC"])
 def test_big_banks(company):
     from jobscraper.classify import institution_type
@@ -366,10 +383,12 @@ def test_sales_and_insurance_titles_excluded():
     for t in ["Outbound Mortgage Sales Representative", "Loan Sales Specialist", "Mortgage Banking Officers",
               "Mortgage Protection Agent", "Junior Underwriter Ocean Marine", "Commercial Auto Underwriter",
               "Senior Underwriter - Excess Casualty", "Field Underwriter (Remote)", "Senior Life Underwriter",
-              "Mortgage Broker", "Non-QM Mortgage Sales Executive"]:
+              "Mortgage Broker", "Non-QM Mortgage Sales Executive",
+              "Commercial Lines Underwriter | Remote", "Surety Underwriting Associate", "Personal Lines Underwriter"]:
         assert p.search(t), t
     for t in ["Sales Credit Representative (Underwriter)", "Mortgage Underwriter", "Loan Processor",
-              "Commercial Credit Analyst", "Loan Officer Assistant", "Property Loan Closer"]:
+              "Commercial Credit Analyst", "Loan Officer Assistant", "Property Loan Closer",
+              "Commercial Line Underwriter (Full time)", "Commercial Loan Underwriter II"]:
         assert not p.search(t), t
 
 

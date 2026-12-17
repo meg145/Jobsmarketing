@@ -69,15 +69,20 @@ _compiled = {c: [re.compile(p, re.I) for p in ps] for c, ps in CATEGORIES.items(
 
 # Insurers hire "underwriters" who underwrite policies, not loans.
 INSURER = re.compile(r"blue cross|blue shield|insurance|assurance|casualty|\bmutual\b|\blife\b|"
-                     r"progressive|allstate|geico|state farm|travelers|chubb|aflac|humana|aetna", re.I)
-LOAN_CONTEXT = re.compile(r"loan|lend|mortgage|credit|real estate|\bcre\b|commercial|debt", re.I)
+                     r"progressive|allstate|geico|state farm|travelers|chubb|aflac|humana|aetna|"
+                     r"\bcna\b|\baxa\b|acrisure|beazley|\blwcc\b|risk strategies|markel|zurich|the hartford|"
+                     r"hartford financial|berkley|sompo|tokio marine|reinsurance|munich re|swiss re|hiscox|\baig\b|"
+                     r"fm global|cincinnati financial|\bemc\b|utica|sentara|health ?care|health plan|lloyd'?s", re.I)
+# For insurers "commercial" means commercial insurance lines, so it is not a sign of a lending role.
+LOAN_CONTEXT = re.compile(r"loan|lend|mortgage|credit|real estate|\bcre\b|debt|non-?qm|\bbank\b|bancorp", re.I)
 
 
 def classify(job: Job) -> list[str]:
     title = job.title or ""
     if TITLE_EXCLUDE.search(title) or not LENDING_TITLE.search(title):
         return []
-    if INSURER.search(job.company or "") and not LOAN_CONTEXT.search(title):
+    company = job.company or ""
+    if INSURER.search(company) and not LOAN_CONTEXT.search(title) and not LOAN_CONTEXT.search(company):
         return []
     desc = (job.description or "")[:6000]
     cats = []

@@ -87,6 +87,7 @@ exclude_titles:
   - '\b(ocean|inland) marine\b|\bcommercial auto\b|facultative|\bexcess casualty\b|\bcasualty\b'
   - '\bfield underwriter\b|\bp ?& ?c\b|\bproperty (and|&) casualty\b|workers.? comp'
   - '\b(life|health|surety|cyber|liability|e&s|excess|specialty lines) underwriter'
+  - '\b(commercial|personal) lines\b|\bsmall commercial underwriter|\bsurety\b|\bcommercial bond\b|\bbond underwriter'
 
 # Employers to leave out (regular expressions, case-insensitive, matched against
 # the company name): staffing agencies, recruiters, and job boards that post
