@@ -158,6 +158,9 @@ exclude_companies:
   - 'crossing hurdles|naukri|energy jobline|private job board|mcajobboard|certified mobile notary|alamosa citizen|springfield lasers|all state fastener|kendall cadillac|far inspections|windows usa|^yamaha|^arivo$|university system|massmutual|coinbase|^plaid|national urban league|bh management|^somewhere$|rtrsells'
   - 'tgg accounting|compass pointe|lewis james|tenth mountain|^the vab$|symicor|long ridge partners|burnssearch|^isn corp|e and e it|iconma|saransh|zillion technologies|^ampcus|atr international|nesco resource'
 
+# Marketing sheet: only jobs posted within this many days (older ones found today are not marketed).
+marketing_posted_within_days: 3
+
 # How many days back to look on sources that support it.
 max_age_days: 7
 

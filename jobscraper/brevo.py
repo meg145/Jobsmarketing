@@ -361,6 +361,36 @@ def save_outlook_drafts(day: str, contacts: list[dict]) -> Path | None:
 PAUSED = STATE.parent / "paused.json"
 PAUSE_DAYS = 90
 
+# --- never email the same person twice in a row -------------------------------------------
+# Everyone who gets a first email (Brevo batch or Outlook draft) is recorded with the day.
+# For COOLDOWN_DAYS nobody is emailed again, even if their job is found again on another site.
+CONTACTED = None          # tests may point this at a temporary file
+COOLDOWN_DAYS = 30
+
+
+def _contacted_path() -> Path:
+    return CONTACTED or STATE.parent / "contacted.json"
+
+
+def _contacted_all() -> dict:
+    p = _contacted_path()
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def record_contacted(emails, day: str) -> None:
+    c = _contacted_all()
+    for e in emails:
+        e = e.strip().lower()
+        if e and day > c.get(e, ""):
+            c[e] = day
+    _contacted_path().write_text(json.dumps(c, indent=1, sort_keys=True))
+
+
+def recently_contacted(day: str, days: int = COOLDOWN_DAYS) -> set[str]:
+    """People emailed in the `days` before `day` (not counting `day` itself)."""
+    start = (date.fromisoformat(day) - timedelta(days=days)).isoformat()
+    return {e for e, d in _contacted_all().items() if start <= d < day}
+
 
 def _paused_all() -> dict:
     return json.loads(PAUSED.read_text()) if PAUSED.exists() else {}
@@ -418,8 +448,8 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
     st = setup(api, sender_email)
     if day in st["days"]:
         return [c for c in st["campaigns"] if c["day"] == day]
-    stop = paused(day)
-    contacts = [c for c in rows_to_contacts(rows) if not is_paused(c["email"], stop)]
+    stop, recent = paused(day), recently_contacted(day)
+    contacts = [c for c in rows_to_contacts(rows) if not is_paused(c["email"], stop) and c["email"] not in recent]
     if not contacts:
         return []
     master = api.make_list(f"Daily Jobs {day}", contacts)
@@ -440,6 +470,7 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
         made.append({"day": day, "batch": n, "of": len(chunks), "list": lid, "campaign": cid, "contacts": len(chunk)})
         st["campaigns"].append(made[-1])
         _save(st)
+    record_contacted(order + to_outlook, day)
     st["days"][day] = {"list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks),
                        "skipped_bouncers": len(risky), "outlook_drafts": len(to_outlook)}
     _save(st)

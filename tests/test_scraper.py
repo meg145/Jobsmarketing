@@ -580,6 +580,7 @@ def test_brevo_campaigns_are_drafts_and_follow_up_rules(tmp_path, monkeypatch):
             raise AssertionError(path)
 
     monkeypatch.setattr(brevo, "STATE", tmp_path / "state.json")
+    monkeypatch.setattr(brevo, "recently_contacted", lambda day, days=30: set())  # this test re-emails c on purpose
     api = Fake()
     row = lambda e, pos: ["Co", "", "A", "B", "", "", e, pos, ""]
     nap = lambda s: None
@@ -727,3 +728,34 @@ def test_generic_roles_pass_at_users_employer_types(company):
     for title in ["Closing Specialist", "Document Control Specialist", "Compliance Analyst", "Collections Specialist"]:
         j = job(title); j.company = company
         assert classify(j), (company, title)
+
+
+def test_cooldown_skips_people_emailed_recently(tmp_path, monkeypatch):
+    from jobscraper import brevo
+    monkeypatch.setattr(brevo, "CONTACTED", tmp_path / "contacted.json")
+    brevo.record_contacted(["A@x.com", "b@y.com"], "2026-12-16")
+    brevo.record_contacted(["c@z.com"], "2026-11-01")
+    recent = brevo.recently_contacted("2026-12-17")
+    assert recent == {"a@x.com", "b@y.com"}                 # yesterday counts, 46 days ago does not
+    assert brevo.recently_contacted("2026-12-16") == set()   # the same day is not "already emailed"
+
+
+def test_marketing_sheet_skips_old_postings_and_recent_contacts(tmp_path, monkeypatch):
+    import json, argparse
+    from jobscraper import brevo, __main__ as m, marketing
+    monkeypatch.setattr(brevo, "CONTACTED", tmp_path / "contacted.json")
+    brevo.record_contacted(["old@acme.com"], "2026-12-16")
+    contacts = [{"company": "Acme Mortgage", "first": "Old", "last": "P", "title": "VP", "phone": "", "email": "old@acme.com",
+                 "city": "Dallas", "state": "TX", "remote": False},
+                {"company": "Acme Mortgage", "first": "New", "last": "P", "title": "VP", "phone": "", "email": "new@acme.com",
+                 "city": "Dallas", "state": "TX", "remote": False}]
+    marketing.save_contacts(contacts, set(), tmp_path / "contacts.json")
+    captured = {}
+    monkeypatch.setattr(marketing, "write_sheet", lambda rows, out, tpl=None: captured.setdefault("rows", rows))
+    args = argparse.Namespace(db=str(tmp_path / "jobs.db"), out=str(tmp_path), config_data={"marketing_posted_within_days": 3})
+    jobs = [{"company": "Acme Mortgage", "title": "Mortgage Underwriter", "location": "Dallas, TX", "posted_at": "2026-12-16"},
+            {"company": "Acme Mortgage", "title": "Loan Processor", "location": "Dallas, TX", "posted_at": "2026-12-01"}]
+    m.write_marketing_sheet(args, jobs, "2026-12-17")
+    rows = captured["rows"]
+    assert [r[6] for r in rows] == ["new@acme.com"]           # yesterday's contact left out
+    assert rows[0][7] == "Mortgage Underwriter"                # the Dec 1 posting is not marketed

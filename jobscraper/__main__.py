@@ -122,12 +122,24 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
         log.info("marketing sheet skipped (no %s)", compact)
         return None
     contacts, excluded = marketing.load_contacts(compact)
+    # Only openings posted in the last few days (older ones found today are reposts or newly
+    # searched; they stay on the dashboard but are not marketed).
+    days = int((getattr(args, "config_data", None) or {}).get("marketing_posted_within_days", 3))
+    since = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
+    todays_jobs = [j for j in todays_jobs if not j.get("posted_at") or j["posted_at"][:10] >= since]
     brevo_file = data_dir / "brevo_contacts.json"      # second source: Brevo, for companies not in the master list
     if brevo_file.exists():
         extra, _ = marketing.load_contacts(brevo_file)
         before = len(contacts)
         contacts = marketing.add_backup_contacts(contacts, extra)
         log.info("contacts: %d from master list, %d more from Brevo", before, len(contacts) - before)
+    # Nobody emailed in the last COOLDOWN_DAYS gets today's sheet, whichever site the job came from.
+    from .brevo import recently_contacted
+    recent = recently_contacted(today)
+    before = len(contacts)
+    contacts = [c for c in contacts if (c.get("email") or "").lower() not in recent]
+    log.info("marketing: %d jobs posted since %s; %d contacts skipped (emailed in the last 30 days)",
+             len(todays_jobs), since, before - len(contacts))
     rows = marketing.build_rows(todays_jobs, contacts, excluded, today)
     out = Path(args.out) / "marketing" / f"Marketing_List_{today}.xlsx"
     marketing.write_sheet(rows, out, Path(args.db).parent / "marketing_template.xlsx")
@@ -205,6 +217,7 @@ def main(argv=None) -> int:
                         format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
     config = load_config(args.config)
+    args.config_data = config
     if args.days:
         config["max_age_days"] = args.days
         config["posted_within_days"] = args.days
