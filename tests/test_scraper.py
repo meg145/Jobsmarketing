@@ -680,7 +680,7 @@ def test_lending_only_review_dec17():
 
 @pytest.mark.parametrize("company,title", [
     ("First American Title", "Title Processor"), ("Fidelity National Title", "Title Examiner"),
-    ("Old Republic Title", "Escrow Officer"), ("Stewart Title", "Title Closer"),
+    ("Old Republic Title", "Escrow Assistant"), ("Stewart Title", "Title Closer"),
     ("Title Resources", "Commercial Title Processor"), ("Westgate Resorts", "Mortgage Title Processor (Deeding)")])
 def test_title_and_escrow_jobs_kept(company, title):
     import yaml
@@ -699,7 +699,7 @@ def test_title_and_escrow_jobs_kept(company, title):
     "Mortgage Trader", "Senior Manager, Whole Loan Trading", "Investor Delivery Specialist", "Mortgage Accountant",
     "Servicing Accountant", "Cash Reconciliation Analyst", "Loss Mitigation Specialist", "Home Retention Specialist",
     "Bankruptcy Specialist", "Foreclosure Paralegal", "REO Specialist", "Claims Specialist - FHA",
-    "Title Processor", "Escrow Officer", "Document Control Specialist", "Trailing Documents Specialist",
+    "Title Processor", "Escrow Assistant", "Document Control Specialist", "Trailing Documents Specialist",
     "Collateral Specialist", "Final Documents Specialist", "Draw Administrator", "Commercial Loan Closer",
     "Private Lending Underwriter"])
 def test_wanted_role_families_at_lenders(title):
@@ -770,3 +770,24 @@ def test_big_banks_that_never_answer_are_left_off():
         assert co.search(c), c
     for c in ["Chesapeake Bank", "First National Bank of America", "Bank of the West", "America First Credit Union", "Morgan Federal Credit Union"]:
         assert not co.search(c), c
+
+
+def test_escrow_officers_left_off():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    p = exclude_pattern(yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml")))
+    for t in ["Escrow Officer", "Escrow Officer - Austin, TX", "Senior Escrow Officer"]:
+        assert p.search(t), t
+    for t in ["Escrow Assistant / Title Processor", "Escrow Analyst", "Title Officer", "Mortgage Loan Officer Assistant"]:
+        assert not p.search(t), t
+
+
+def test_hr_contacts_cover_jobs_with_no_local_contact():
+    from jobscraper.marketing import ContactIndex
+    cs = [{"company": "Acme Bank", "first": "A", "last": "Ops", "title": "VP Loan Operations", "email": "a@acme.com",
+           "phone": "", "city": "dallas", "state": "TX", "remote": False},
+          {"company": "Acme Bank", "first": "B", "last": "HR", "title": "Director, Talent Acquisition", "email": "b@acme.com",
+           "phone": "", "city": "", "state": "NY", "remote": False}]
+    assert [c["email"] for c in ContactIndex.for_job(cs, "Dallas, TX")] == ["a@acme.com"]       # local first
+    assert [c["email"] for c in ContactIndex.for_job(cs, "Miami, FL")] == ["b@acme.com"]        # no one in FL -> HR
+    assert [c["email"] for c in ContactIndex.for_job(cs, "United States")] == ["b@acme.com"]

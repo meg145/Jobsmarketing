@@ -149,6 +149,9 @@ def add_backup_contacts(primary: list[dict], backup: list[dict]) -> list[dict]:
     return out
 
 
+_COMPANY_WIDE = re.compile(r"human resources|\bhr\b|talent|recruit|people (operations|officer)", re.I)
+
+
 class ContactIndex:
     def __init__(self, contacts: list[dict]):
         self.by_full, self.by_core = defaultdict(list), defaultdict(list)
@@ -173,10 +176,14 @@ class ContactIndex:
             if same_city:
                 return same_city
         if state:
-            return [c for c in contacts if c["state"] == state]
-        if remote:
-            return [c for c in contacts if c["remote"]]
-        return []
+            found = [c for c in contacts if c["state"] == state]
+        elif remote:
+            found = [c for c in contacts if c["remote"]]
+        else:
+            found = []
+        # Nobody at the job's location (or the job gives none): HR / talent acquisition / recruiters
+        # hire for every office, so they cover it.
+        return found or [c for c in contacts if _COMPANY_WIDE.search(c.get("title") or "")]
 
 
 # ---------------------------------------------------------------------------

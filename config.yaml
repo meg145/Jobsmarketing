@@ -53,7 +53,6 @@ search_terms:
   - mortgage investor reporting analyst
   - mortgage compliance analyst
   - title processor
-  - escrow officer
   - mortgage document specialist
   - commercial loan underwriter
   - commercial loan closer
@@ -116,6 +115,8 @@ exclude_titles:
   - '\b(mortgage solutions|relationship) (advisor|expert)\b|loan solutions specialist|customer growth specialist|\blending sales\b|\bsales (assistant|team)\b|account manager|market manager|branch supervisor|lending growth\b'
   # Not lending roles
   - 'financial aid|student loan|stress testing|business strategy|business analyst|implementation lead|vacancy associate'
+  # Escrow officers are not wanted (user, Dec 17); escrow assistants/processors and title roles stay
+  - '\bescrow officers?\b'
 
 # Employers to leave out (regular expressions, case-insensitive, matched against
 # the company name): staffing agencies, recruiters, and job boards that post
