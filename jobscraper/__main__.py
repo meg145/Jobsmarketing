@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -133,6 +134,11 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
     days = int((getattr(args, "config_data", None) or {}).get("marketing_posted_within_days", 3))
     since = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
     todays_jobs = [j for j in todays_jobs if not j.get("posted_at") or j["posted_at"][:10] >= since]
+    # Current clients (private: data/clients.json, never in config or the public backup)
+    cf = Path(args.db).parent / "clients.json"
+    clients = (exclude_pattern({"c": json.loads(cf.read_text()).get("companies", [])}, "c") if cf.exists() else None)
+    if clients:   # current clients with open searches are never marketed to
+        todays_jobs = [j for j in todays_jobs if not clients.search(j.get("company") or "")]
     brevo_file = data_dir / "brevo_contacts.json"      # second source: Brevo, for companies not in the master list
     if brevo_file.exists():
         extra, _ = marketing.load_contacts(brevo_file)

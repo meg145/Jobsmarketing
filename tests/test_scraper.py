@@ -810,3 +810,19 @@ def test_only_mortgage_fintech():
 def test_nonprofit_housing_lenders_count_as_lenders(company):
     j = job("Closing Specialist"); j.company = company
     assert classify(j), company
+
+
+def test_current_clients_are_never_marketed(tmp_path, monkeypatch):
+    import json, argparse
+    from jobscraper import brevo, __main__ as m, marketing
+    monkeypatch.setattr(brevo, "CONTACTED", tmp_path / "contacted.json")
+    (tmp_path / "clients.json").write_text(json.dumps({"companies": ["acme mortgage"]}))
+    contacts = [{"company": "Acme Mortgage", "first": "A", "last": "B", "title": "VP", "phone": "", "email": "a@acme.com",
+                 "city": "dallas", "state": "TX", "remote": False}]
+    marketing.save_contacts(contacts, set(), tmp_path / "contacts.json")
+    got = {}
+    monkeypatch.setattr(marketing, "write_sheet", lambda rows, out, tpl=None: got.setdefault("rows", rows))
+    args = argparse.Namespace(db=str(tmp_path / "jobs.db"), out=str(tmp_path), config_data={})
+    m.write_marketing_sheet(args, [{"company": "Acme Mortgage", "title": "Underwriter", "location": "Dallas, TX",
+                                    "posted_at": "2026-12-17"}], "2026-12-17")
+    assert got["rows"] == []

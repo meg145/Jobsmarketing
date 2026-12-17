@@ -17,3 +17,4 @@ data/email_alerts/
 data/paused.json
 data/softbounce_drafted.json
 data/contacted.json
+data/clients.json
