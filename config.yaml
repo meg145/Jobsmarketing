@@ -110,7 +110,7 @@ exclude_companies:
   - 'park avenue group'
   - 'robert half|kforce|randstad|adecco|kelly services|insight global|teksystems|aerotek|actalent|aston carter|vaco|addison group|lucas group|cybercoders|beacon hill|michael page|hays\b|spherion|tandym|jobot|express employment|motion recruitment|brooksource|lhh\b|ledgent'
   # Insurance carriers and brokers (their underwriters insure, not lend)
-  - '^soterinsure$|indemnity|^argo group$|amynta|^howden$|amtrust|^amerind$|^oak st\.? health$'
+  - '^soterinsure$|indemnity|^argo group$|amynta|^howden$|amtrust|^amerind$|^oak st\.? health$|acrisure'
   # Job boards listed as the "employer"
   - '^jobtome$|applychill|campusreel|^opportunities$'
   # More staffing / search firms (from the user's Removed list)

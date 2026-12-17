@@ -238,9 +238,15 @@ def test_insurer_underwriters_dropped(company, title):
     assert classify(j) == []
 
 
-def test_insurer_owned_mortgage_lender_kept():
-    j = job("Non-QM Underwriter"); j.company = "Acrisure Mortgage LLC"
-    assert classify(j)
+def test_acrisure_and_surety_excluded():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    co, titles = exclude_pattern(cfg, "exclude_companies"), exclude_pattern(cfg)
+    for name in ["Acrisure", "Acrisure Mortgage LLC"]:
+        assert co.search(name), name
+    for t in ["Surety Underwriter", "Surety Underwriting Associate | 1-Year Path to Underwriter"]:
+        assert titles.search(t), t
 
 
 @pytest.mark.parametrize("company", ["Ally Financial", "JPMC Candidate Experience", "Wells Fargo", "PNC"])
