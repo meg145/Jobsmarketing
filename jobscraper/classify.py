@@ -80,11 +80,53 @@ INSURER = re.compile(r"blue cross|blue shield|insurance|assurance|casualty|\bmut
 LOAN_CONTEXT = re.compile(r"loan|lend|mortgage|credit|real estate|\bcre\b|debt|non-?qm|\bbank\b|bancorp", re.I)
 
 
+# Role families the user recruits for (Dec 17): processing & closing, servicing, compliance & risk,
+# capital markets & secondary, mortgage accounting, loss mitigation, bankruptcy & foreclosure,
+# title & escrow, operations & document processing, private and commercial lending.
+# These names only exist in lending, so they count anywhere.
+LENDING_ROLE = re.compile(
+    r"loss mit\w*|foreclos\w*|bankruptcy|\breo\b|home retention|\bworkout\b|loan modification|default (servicing|specialist|analyst|management)|"
+    r"secondary market\w*|lock desk|\bpricing desk\b|loan (delivery|purchase|boarding)|investor (delivery|reporting|accounting|relations specialist)|"
+    r"\bhmda\b|fair lending|post[- ]?closing|trailing doc\w*|final doc\w*|\bpayoffs?\b|escrow (analyst|administrator|reconciliation)|"
+    r"draw (administrator|specialist|coordinator|analyst)|\bfunder\b|\bhud\b|\bfha\b|\bnmls\b",
+    re.I)
+# Generic names (closing, collections, compliance, QC, accounting, documents...) count only at a lender.
+GENERIC_ROLE = re.compile(
+    r"\bclosing\b|\bcloser\b|funding|disclosure|collections?|compliance|quality control|\bqc\b|quality assurance|"
+    r"\b(risk|pricing|hedge|hedging|capital markets) analyst|\btrader\b|accountant|accounting|reconciliation|cash management|"
+    r"servicing|document(s|ation)?\b|\bimaging\b|collateral|\boperations (specialist|analyst|coordinator|associate|manager|supervisor)|"
+    r"\bclaims\b|\bescrow\b|capital markets|whole loan|loan trad\w*|\btrading\b",
+    re.I)
+LENDER = re.compile(
+    r"\bbank|banc|credit union|\bf?cu\b|federal credit|savings|mortgage|home ?loans?|lending|\blender|\bloans?\b|"
+    r"servicing|financial|finance|capital|funding|\bcredit\b|farm credit|trust company|\btitle\b|escrow|"
+    r"fannie mae|freddie mac|ginnie mae|federal home loan|newrez|rocket|mr\.? cooper|carrington|freedom|pennymac|loancare|"
+    r"shellpoint|cenlar|dovenmuehle|nationstar|sofi|figure|\buwm\b|united wholesale",
+    re.I)
+# Exceptions to TITLE_EXCLUDE for lending work that uses the same words.
+EXCLUDE_EXCEPT = re.compile(
+    r"secondary market\w*|"
+    r"(foreclos\w*|bankruptcy|default|reo|loss mit\w*|fha|\bva\b|hud) (paralegal|claims?|specialist)|"
+    r"(paralegal|claims?)\b.{0,25}\b(foreclos\w*|bankruptcy|default|reo|fha|va|hud)\b|escrow|hazard|flood",
+    re.I)
+# Trading words are excluded except for loan trading at a lender (capital markets / secondary).
+TRADING_EXCEPT = re.compile(r"(mortgage|loan|whole loan|mbs|tba) trad(er|ing)", re.I)
+
+
+def is_lending_title(title: str, company: str) -> bool:
+    if TITLE_EXCLUDE.search(title) and not EXCLUDE_EXCEPT.search(title) \
+            and not (TRADING_EXCEPT.search(title) and LENDER.search(company)):
+        return False
+    if LENDING_TITLE.search(title) or LENDING_ROLE.search(title):
+        return True
+    return bool(GENERIC_ROLE.search(title) and LENDER.search(company))
+
+
 def classify(job: Job) -> list[str]:
     title = job.title or ""
-    if TITLE_EXCLUDE.search(title) or not LENDING_TITLE.search(title):
-        return []
     company = job.company or ""
+    if not is_lending_title(title, company):
+        return []
     if INSURER.search(company) and not LOAN_CONTEXT.search(title) and not LOAN_CONTEXT.search(company):
         return []
     desc = (job.description or "")[:6000]

@@ -43,6 +43,21 @@ search_terms:
   - credit union loan processor
   - credit union mortgage underwriter
   - credit union lending operations
+  # Role families the user asked for (Dec 17)
+  - mortgage servicing specialist
+  - loss mitigation specialist
+  - foreclosure bankruptcy specialist mortgage
+  - secondary marketing analyst mortgage
+  - mortgage capital markets lock desk
+  - mortgage accountant
+  - mortgage investor reporting analyst
+  - mortgage compliance analyst
+  - title processor
+  - escrow officer
+  - mortgage document specialist
+  - commercial loan underwriter
+  - commercial loan closer
+  - commercial loan servicing specialist
 
 # Job titles to leave out (regular expressions, case-insensitive). Sales and
 # origination roles are excluded; support roles such as "Loan Officer
@@ -74,7 +89,7 @@ exclude_titles:
   - '\b(consumer|direct) (lending|loan) specialist\b|\bmortgage loan specialist\b|\bloan sales\b'
   - '\b(sba|commercial|business|private|virtual|universal|personal) banker\b'
   - '\b(vp|vice president|svp)[ ,-]+(of )?(commercial|correspondent) lending\b'
-  - '\brelationship manager\b|\bbusiness development\b|\bclient partner\b|\bretention specialist\b'
+  - '\brelationship manager\b|\bbusiness development\b|\bclient partner\b|(?<!home )\bretention specialist\b'
   - '\bloan agent\b|\breal estate finance advisor\b|\bregional mortgage manager\b'
   # Branch and member service, not lending operations
   - '\bmember service|\bteller\b|\bcredit union assistant manager\b|\b(assistant branch|branch assistant) manager\b'
@@ -204,9 +219,9 @@ jsearch:
   # searched state by state (50 states + DC). Each day covers 1/rotate_days of
   # the states, so every state is searched once per rotate_days.
   # Daily searches = len(search_terms) + len(state_terms) x 51 / rotate_days.
-  # Sized for a 10,000/month plan: 30 + 10 x 51 / 2 = ~285 a day, ~8,600 a month.
+  # Sized for a 10,000/month plan: 44 + 10 x 51 / 2 = ~299 a day, ~8,970 a month.
   rotate_days: 2
-  max_per_day: 300           # hard cap; extra searches are skipped that day
+  max_per_day: 310           # hard cap; extra searches are skipped that day (~8,970 a month with 44 terms)
   state_terms:
     - mortgage underwriter
     - mortgage loan processor

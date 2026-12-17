@@ -688,3 +688,32 @@ def test_title_and_escrow_jobs_kept(company, title):
     j = job(title); j.company = company
     assert classify(j)
     assert not exclude_pattern(cfg).search(title) and not exclude_pattern(cfg, "exclude_companies").search(company)
+
+
+@pytest.mark.parametrize("title", [
+    "Closing Specialist", "Funding Specialist", "Disclosure Specialist", "Escrow Analyst", "Payoff Specialist",
+    "Investor Reporting Analyst", "Collections Specialist", "Default Servicing Specialist",
+    "Insurance and Tax Specialist - Escrow", "Quality Control Analyst", "HMDA Analyst", "Compliance Officer",
+    "Secondary Marketing Analyst", "Capital Markets Analyst", "Lock Desk Specialist", "Pricing Analyst",
+    "Mortgage Trader", "Senior Manager, Whole Loan Trading", "Investor Delivery Specialist", "Mortgage Accountant",
+    "Servicing Accountant", "Cash Reconciliation Analyst", "Loss Mitigation Specialist", "Home Retention Specialist",
+    "Bankruptcy Specialist", "Foreclosure Paralegal", "REO Specialist", "Claims Specialist - FHA",
+    "Title Processor", "Escrow Officer", "Document Control Specialist", "Trailing Documents Specialist",
+    "Collateral Specialist", "Final Documents Specialist", "Draw Administrator", "Commercial Loan Closer",
+    "Private Lending Underwriter"])
+def test_wanted_role_families_at_lenders(title):
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    j = job(title); j.company = "Example Mortgage Bank"
+    assert classify(j), title
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    assert not exclude_pattern(cfg).search(title), title
+
+
+@pytest.mark.parametrize("company,title", [
+    ("Duke Energy", "Collections Specialist"), ("Acme Manufacturing", "Accounting Specialist"),
+    ("Goldman Sachs", "Capital Markets Analyst"), ("Regional Hospital", "Compliance Officer"),
+    ("Law Offices of Smith", "Closing Specialist")])
+def test_generic_roles_need_a_lender(company, title):
+    j = job(title); j.company = company
+    assert classify(j) == []
