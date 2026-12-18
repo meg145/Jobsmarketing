@@ -856,7 +856,7 @@ def test_dec18_real_estate_only_rules():
     from jobscraper.__main__ import exclude_pattern
     cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
     titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
-    for t in ["Consumer Underwriter 05401", "Consumer Lending Loan Coordinator", "Operations Consumer Loan Servicing Representative",
+    for t in ["Consumer Lending Loan Coordinator", "Auto Underwriter, Buyer", "Senior Indirect Lending Underwriter/Processor", "Operations Consumer Loan Servicing Representative",
               "SBA Underwriter", "Small Business Underwriter", "Senior Business Banking Underwriter", "Middle Market Underwriter",
               "Underwriter I, Sponsor Finance", "Syndicated Loan Operations Specialist | Virtual",
               "Associate, Corporate Direct Lending Underwriting", "Sr. Analyst, Credit – Tech Lending",
@@ -867,9 +867,12 @@ def test_dec18_real_estate_only_rules():
     for t in ["Mortgage Loan Processor", "Senior CRE Underwriter | $50M–$750M Deals", "Commercial Loan Closer",
               "Real Estate Loan Processor 1", "Loss Mitigation Specialist - SPOC", "Mortgage Servicing Specialist",
               "Senior Commercial Underwriter", "Home Equity Supervisor", "Senior Mortgage Warehouse Specialist",
-              "Real Estate Title Underwriter | Transaction Specialist", "Fair Lending Specialist- Compliance"]:
+              "Real Estate Title Underwriter | Transaction Specialist", "Fair Lending Specialist- Compliance",
+              # consumer lending is fine when it is underwriting (user, Dec 18)
+              "Consumer Underwriter 05401", "Consumer Loan Underwriter", "Consumer Lending Underwriter",
+              "Manager, Underwriting (Consumer Loans Underwriting Analytics)", "Senior Mortgage & Consumer Lending Underwriter"]:
         assert not titles.search(t), t
-    for c in ["RATP", "BHG Financial", "DOLLAR LOAN CENTER WISCONSIN LLC", "OneMain Financial", "Trinity Capital", "Apollo",
+    for c in ["RATP", "DOLLAR LOAN CENTER WISCONSIN LLC", "Trinity Capital", "Apollo",
               "US Farm Service Agency", "Vermont Economic Development Authority", "Centro", "Trovy", "Capital Financial Partners"]:
         assert co.search(c), c
     for c in ["Federal Home Loan Bank of Boston", "SoFi", "Selene Finance LP", "Utah Housing Corporation", "Western Alliance Bank",
@@ -883,3 +886,12 @@ def test_generic_core_names_do_not_match():
     assert company_keys("Capital Financial Partners")[1] == ""
     assert company_keys("Financial Partners Credit Union")[1] == ""
     assert company_keys("Rocket Mortgage")[1] == company_keys("Rocket Companies")[1] == "rocket"
+
+
+def test_underwriting_only_companies():
+    import yaml, re
+    from jobscraper.__main__ import exclude_pattern, UNDERWRITING
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    uo, mo = exclude_pattern(cfg, "underwriting_only_companies"), exclude_pattern(cfg, "mortgage_only_companies")
+    assert uo.search("BHG Financial") and uo.search("OneMain Financial") and mo.search("Ally")
+    assert UNDERWRITING.search("Consumer Underwriter") and not UNDERWRITING.search("Jr. Loan Processor")

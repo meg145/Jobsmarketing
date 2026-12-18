@@ -45,6 +45,7 @@ def exclude_pattern(config: dict, field: str = "exclude_titles"):
 
 
 HOME_LENDING = __import__("re").compile(r"mortgage|home|heloc|equity|real estate|title|escrow|closing|closer|servicing", __import__("re").I)
+UNDERWRITING = __import__("re").compile(r"underwrit|credit analyst|credit risk", __import__("re").I)
 
 
 def collect(config: dict) -> list[Job]:
@@ -57,6 +58,7 @@ def collect(config: dict) -> list[Job]:
     excluded = exclude_pattern(config)
     excluded_co = exclude_pattern(config, "exclude_companies")
     mortgage_only = exclude_pattern(config, "mortgage_only_companies")
+    underwriting_only = exclude_pattern(config, "underwriting_only_companies")
     days = config.get("posted_within_days")
     cutoff = (date.today() - timedelta(days=days)).isoformat() if days else ""
     kept: dict[str, Job] = {}
@@ -68,6 +70,9 @@ def collect(config: dict) -> list[Job]:
         if excluded_co and excluded_co.search((j.company or "").strip()):
             continue
         if mortgage_only and mortgage_only.search((j.company or "").strip()) and not HOME_LENDING.search(j.title):
+            continue
+        # Consumer/personal-loan lenders: underwriting jobs only (user, Dec 18)
+        if underwriting_only and underwriting_only.search((j.company or "").strip()) and not UNDERWRITING.search(j.title):
             continue
         if cutoff and j.posted_at and j.posted_at < cutoff:
             continue
