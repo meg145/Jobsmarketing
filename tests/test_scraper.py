@@ -670,7 +670,7 @@ def test_lending_only_review_dec17():
     for c in ["Koch Industries Inc.", "PBF Energy", "Fitch Group", "Coface", "Certified Mobile Notary",
               "Kendall Cadillac", "Long Ridge Partners", "Coinbase, Inc."]:
         assert co.search(c), c
-    for t in ["Reverse Mortgage Closer — Growth", "Consumer Lending Underwriting & Growth Leader",
+    for t in ["Reverse Mortgage Closer — Growth", 
               "Commercial Loan Operations & Relationship Specialist", "Loan Processor — Growth‑Focused Lending Role",
               "Mortgage Loan Officer Assistant", "Senior Credit Officer", "Chief Lending Officer", "Credit Analyst I"]:
         assert not titles.search(t), t
@@ -849,3 +849,37 @@ def test_dec18_review_rules():
         assert not titles.search(t), t
     for c in ["Ascend Bank", "Selene Finance LP", "Fannie Mae", "Utah Housing Corporation", "Habitat for Humanity", "Gelt Financial, LLC"]:
         assert not co.search(c), c
+
+
+def test_dec18_real_estate_only_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for t in ["Consumer Underwriter 05401", "Consumer Lending Loan Coordinator", "Operations Consumer Loan Servicing Representative",
+              "SBA Underwriter", "Small Business Underwriter", "Senior Business Banking Underwriter", "Middle Market Underwriter",
+              "Underwriter I, Sponsor Finance", "Syndicated Loan Operations Specialist | Virtual",
+              "Associate, Corporate Direct Lending Underwriting", "Sr. Analyst, Credit – Tech Lending",
+              "Loan Assistant/Specialist (Agricultural)", "Loan Support Analyst Sr (Asset Backed Finance - Commercial)",
+              "Corporate Banking Credit Analyst", "Alternative Investments Financing Lead Wealth Underwriter",
+              "MSA - Loan Queue - Reno", "Senior Member (Depositories) Credit Analyst"]:
+        assert titles.search(t), t
+    for t in ["Mortgage Loan Processor", "Senior CRE Underwriter | $50M–$750M Deals", "Commercial Loan Closer",
+              "Real Estate Loan Processor 1", "Loss Mitigation Specialist - SPOC", "Mortgage Servicing Specialist",
+              "Senior Commercial Underwriter", "Home Equity Supervisor", "Senior Mortgage Warehouse Specialist",
+              "Real Estate Title Underwriter | Transaction Specialist", "Fair Lending Specialist- Compliance"]:
+        assert not titles.search(t), t
+    for c in ["RATP", "BHG Financial", "DOLLAR LOAN CENTER WISCONSIN LLC", "OneMain Financial", "Trinity Capital", "Apollo",
+              "US Farm Service Agency", "Vermont Economic Development Authority", "Centro", "Trovy", "Capital Financial Partners"]:
+        assert co.search(c), c
+    for c in ["Federal Home Loan Bank of Boston", "SoFi", "Selene Finance LP", "Utah Housing Corporation", "Western Alliance Bank",
+              "Apollo Mortgage", "Centro Mortgage"]:
+        assert not co.search(c), c
+
+
+def test_generic_core_names_do_not_match():
+    from jobscraper.marketing import company_keys
+    # "Capital Financial Partners" must not pull contacts from Financial Partners CU or Mortgage Capital Partners
+    assert company_keys("Capital Financial Partners")[1] == ""
+    assert company_keys("Financial Partners Credit Union")[1] == ""
+    assert company_keys("Rocket Mortgage")[1] == company_keys("Rocket Companies")[1] == "rocket"

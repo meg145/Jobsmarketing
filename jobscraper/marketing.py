@@ -34,7 +34,9 @@ _COMMON = {"first", "american", "national", "united", "community", "citizens", "
            "first american", "new american", "mutual", "heritage", "pacific", "atlantic", "central",
            "southern", "northern", "western", "eastern", "liberty", "freedom", "guaranteed", "rate",
            "premier", "prime", "platinum", "summit", "pinnacle", "legacy", "alliance", "family",
-           "farmers", "merchants", "commerce", "commercial", "trust", "savings", "global", "direct"}
+           "farmers", "merchants", "commerce", "commercial", "trust", "savings", "global", "direct",
+           "partners", "associates", "solutions", "resources", "advisors", "management", "enterprises",
+           "investments", "investment", "equity", "consulting", "ventures", "network", "systems"}
 _ABBR = {v.lower(): k for k, v in STATES.items()}
 
 
