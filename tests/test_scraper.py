@@ -903,3 +903,59 @@ def test_clean_title_caps_codes_and_country():
     assert clean_title("Commercial Loan Admin III US 11368") == "Commercial Loan Admin III"
     assert clean_title("Sr. Mortgage Underwriter") == "Senior Mortgage Underwriter"
     assert clean_title("Jr. Loan Processor") == "Junior Loan Processor"
+
+
+class _FakeBatchAPI:
+    def __init__(self, members):
+        self.lists = {70: {"id": 70, "name": "Batch 1 2027", "folderId": 9},
+                      86: {"id": 86, "name": "Batch 12 2027", "folderId": 9},
+                      85: {"id": 85, "name": "Batch 11", "folderId": 9},
+                      107: {"id": 107, "name": "Daily Jobs 2026-12-18 - all", "folderId": 3}}
+        self.members = {70: {"old@x.com"}, 86: set(members), 85: set(), 107: set()}
+        self.next_id = 200
+
+    def call(self, method, path, json=None):
+        import re as _re
+        if path.startswith("/contacts/folders"):
+            return {"folders": [{"id": 9, "name": "2027 Validated Marketing"}, {"id": 3, "name": "Daily Jobs"}]}
+        if path.startswith("/contacts/lists?"):
+            off = int(_re.search(r"offset=(\d+)", path).group(1))
+            ls = [dict(l, uniqueSubscribers=len(self.members[l["id"]])) for l in self.lists.values()]
+            return {"lists": ls[off:off + 50]}
+        m = _re.match(r"/contacts/lists/(\d+)/contacts\?limit=(\d+)&offset=(\d+)", path)
+        if m:
+            lid, lim, off = map(int, m.groups())
+            return {"contacts": [{"email": e} for e in sorted(self.members[lid])][off:off + lim]}
+        if path == "/contacts/lists" and method == "POST":
+            self.next_id += 1
+            self.lists[self.next_id] = {"id": self.next_id, "name": json["name"], "folderId": json["folderId"]}
+            self.members[self.next_id] = set()
+            return {"id": self.next_id}
+        if path == "/contacts/import":
+            for lid in json["listIds"]:
+                self.members[lid] |= {c["email"] for c in json["jsonBody"]}
+            return {}
+        raise AssertionError(path)
+
+
+def test_mass_batch_fills_to_cap_then_starts_next():
+    from jobscraper.brevo import add_to_mass_batch
+    api = _FakeBatchAPI({f"b{i}@x.com" for i in range(795)})
+    new = [{"email": "OLD@x.com", "attributes": {}}, {"email": "b1@x.com", "attributes": {}}] + \
+          [{"email": f"n{i}@y.com", "attributes": {"FIRSTNAME": "A", "JOB_TITLE": ""}} for i in range(12)]
+    res = add_to_mass_batch(api, new)
+    assert res == {"added": {"Batch 12 2027": 5, "Batch 13 2027": 7}, "already_in_a_batch": 2}
+    b13 = next(l for l in api.lists.values() if l["name"] == "Batch 13 2027")
+    assert b13["folderId"] == 9 and len(api.members[86]) == 800 and len(api.members[b13["id"]]) == 7
+
+
+def test_read_contact_file_skips_clients_and_paused(tmp_path, monkeypatch):
+    import jobscraper.brevo as B
+    monkeypatch.setattr(B, "paused", lambda day=None: {"stop@bank.com"})
+    monkeypatch.setattr(B, "STATE", tmp_path / "brevo_state.json")
+    (tmp_path / "clients.json").write_text('{"companies": ["^client co"]}')
+    f = tmp_path / "p.tsv"
+    f.write_text("EMAIL\tFIRSTNAME\tLASTNAME\tCOMPANY\tJOB_TITLE\nA@Lender.com\tAnn\tLee\tLender\tHR\n"
+                 "b@client.com\tBo\t\tClient Co\t\nstop@bank.com\tSam\t\tBank\t\n")
+    out = B.read_contact_file(f)
+    assert out == [{"email": "a@lender.com", "attributes": {"FIRSTNAME": "Ann", "LASTNAME": "Lee", "COMPANY_NAME": "Lender", "JOB_TITLE": "HR"}}]

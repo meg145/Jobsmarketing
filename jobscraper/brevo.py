@@ -471,10 +471,87 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
         st["campaigns"].append(made[-1])
         _save(st)
     record_contacted(order + to_outlook, day)
-    st["days"][day] = {"list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks),
+    try:   # every day's contacts also go into the mass-marketing batches (user, Dec 18)
+        mass = add_to_mass_batch(api, contacts)
+    except Exception as e:      # never let this block the day's emails
+        mass = {"error": str(e)}
+    st["days"][day] = {"mass_batch": mass, "list": master, "contacts": len(contacts), "sendable": len(order), "batches": len(chunks),
                        "skipped_bouncers": len(risky), "outlook_drafts": len(to_outlook)}
     _save(st)
     return made
+
+
+# --- mass-marketing batches ---------------------------------------------------------------
+# Every new contact also goes into the user's mass-marketing lists ("Batch N 2027" in the
+# "2027 Validated Marketing" folder): the newest batch is filled to BATCH_CAP, then the next
+# one is created in the same folder (user, Dec 18).
+
+MASS_FOLDER = "2027 Validated Marketing"
+BATCH_CAP = 800
+_BATCH_NAME = re.compile(r"^Batch (\d+)(?: (\d{4}))?$")
+
+
+def _all_lists(api: "Brevo") -> list[dict]:
+    out, off = [], 0
+    while True:
+        page = api.call("GET", f"/contacts/lists?limit=50&offset={off}").get("lists", [])
+        out += page
+        if len(page) < 50:
+            return out
+        off += 50
+
+
+def _all_list_members(api: "Brevo", lid: int) -> set[str]:
+    """Every address on a list, blocklisted ones included (list_emails skips those)."""
+    out, off = set(), 0
+    while True:
+        page = api.call("GET", f"/contacts/lists/{lid}/contacts?limit=500&offset={off}").get("contacts", [])
+        out |= {c["email"].lower() for c in page}
+        if len(page) < 500:
+            return out
+        off += 500
+
+
+def mass_batches(api: "Brevo") -> tuple[int, list[dict]]:
+    """(folder id, the folder's "Batch N" lists sorted by N)."""
+    folders = api.call("GET", "/contacts/folders?limit=50").get("folders", [])
+    fid = next((f["id"] for f in folders if f["name"] == MASS_FOLDER), None)
+    if fid is None:
+        raise RuntimeError(f"Brevo folder {MASS_FOLDER!r} not found")
+    lists = [l for l in _all_lists(api) if l.get("folderId") == fid and _BATCH_NAME.match(l["name"])]
+    lists = [l for l in lists if l.get("uniqueSubscribers") or _BATCH_NAME.match(l["name"]).group(2)]   # skip empty unnamed-year strays
+    return fid, sorted(lists, key=lambda l: int(_BATCH_NAME.match(l["name"]).group(1)))
+
+
+def add_to_mass_batch(api: "Brevo", contacts: list[dict], cap: int = BATCH_CAP) -> dict:
+    """Add contacts ({"email", "attributes"}) not already in any batch to the newest batch,
+    starting "Batch N+1 <year>" in the same folder whenever the current one reaches cap."""
+    fid, batches = mass_batches(api)
+    have = set()
+    for l in batches:
+        have |= _all_list_members(api, l["id"])
+    seen, todo = set(), []
+    for c in contacts:
+        e = c["email"].strip().lower()
+        if e and e not in have and e not in seen:
+            seen.add(e)
+            todo.append({"email": e, "attributes": {k: v for k, v in (c.get("attributes") or {}).items() if v}})
+    added: dict[str, int] = {}
+    cur = batches[-1]
+    year = _BATCH_NAME.match(cur["name"]).group(2) or str(date.today().year + 1)
+    size = len(_all_list_members(api, cur["id"]))
+    while todo:
+        if size >= cap:
+            n = int(_BATCH_NAME.match(cur["name"]).group(1)) + 1
+            name = f"Batch {n} {year}"
+            cur = {"id": api.call("POST", "/contacts/lists", json={"name": name, "folderId": fid})["id"], "name": name}
+            size = 0
+        chunk, todo = todo[:cap - size], todo[cap - size:]
+        api.call("POST", "/contacts/import", json={"jsonBody": chunk, "listIds": [cur["id"]],
+                                                   "updateExistingContacts": True, "emptyContactsAttributes": False})
+        added[cur["name"]] = added.get(cur["name"], 0) + len(chunk)
+        size += len(chunk)
+    return {"added": added, "already_in_a_batch": len(contacts) - len(seen)}
 
 
 def _sent_on(camp: dict) -> str:
@@ -564,11 +641,34 @@ def export_contacts(api: Brevo, out: Path = BREVO_CONTACTS) -> int:
     return len(rows)
 
 
+def read_contact_file(path: Path, day: str | None = None) -> list[dict]:
+    """Contacts from a pasted list, minus current clients (data/clients.json) and paused addresses."""
+    import csv
+    if path.suffix == ".json":
+        rows = json.loads(path.read_text())
+    else:
+        rows = list(csv.DictReader(path.open(), delimiter="\t" if path.suffix in (".tsv", ".txt") else ","))
+    cf = STATE.parent / "clients.json"
+    clients = re.compile("|".join(json.loads(cf.read_text()).get("companies", [])), re.I) if cf.exists() else None
+    stop = paused(day)
+    out = []
+    for r in rows:
+        r = {k.strip().upper(): (v or "").strip() for k, v in r.items() if k}
+        e = (r.get("EMAIL") or "").lower()
+        company = r.get("COMPANY_NAME") or r.get("COMPANY") or ""
+        if not e or (clients and clients.search(company)) or is_paused(e, stop):
+            continue
+        out.append({"email": e, "attributes": {"FIRSTNAME": r.get("FIRSTNAME", ""), "LASTNAME": r.get("LASTNAME", ""),
+                                               "COMPANY_NAME": company, "JOB_TITLE": r.get("JOB_TITLE", "")}})
+    return out
+
+
 def main(argv=None) -> None:
     import argparse
     import openpyxl
     p = argparse.ArgumentParser(prog="python -m jobscraper.brevo")
-    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export", "learn", "pause"])
+    p.add_argument("step", choices=["setup", "first", "due", "follow", "schedule", "export", "learn", "pause", "batch"])
+    p.add_argument("--contacts", help="for batch: .tsv/.csv with EMAIL, FIRSTNAME, LASTNAME, COMPANY(_NAME), JOB_TITLE, or a JSON list")
     p.add_argument("--pauses", help="for pause: JSON file {email: reply date} from the 'remove from marketing list' folder")
     p.add_argument("--plan", help="for schedule: JSON file [{campaign, first_at, follow_at}] (times with offset)")
     p.add_argument("--day", default=date.today().isoformat())
@@ -599,6 +699,8 @@ def main(argv=None) -> None:
         res = {"paused_now": sorted(paused(a.day)), "taken_out_of_unsent_batches": unschedule_paused(api, a.day)}
     elif a.step == "learn":
         res = learn_bounces(api)
+    elif a.step == "batch":
+        res = add_to_mass_batch(api, read_contact_file(Path(a.contacts), a.day))
     elif a.step == "export":
         res = {"brevo_contacts": export_contacts(api)}
     elif a.step == "schedule":
