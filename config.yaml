@@ -117,6 +117,10 @@ exclude_titles:
   - 'financial aid|student loan|stress testing|business strategy|business analyst|implementation lead|vacancy associate'
   # Escrow officers are not wanted (user, Dec 17); escrow assistants/processors and title roles stay
   - '\bescrow officers?\b'
+  # Dec 18 review: sales/LO titles and non-lending roles
+  - 'home improvement financ|\bautomotive\b|\bauto finance\b|\bvehicle\b|dealer retail|college funding|home repair|accounts receivable|concessions'
+  - 'branch builder|hiring ae.?s\b|origination representative|homeownership (advisor|solutions)|\bmortgage officer\b|financial solutions officer'
+  - 'learning (&|and) development|customer experience (&|and) technology|\bproject manager\b|payments (&|and) financial operations'
 
 # Employers to leave out (regular expressions, case-insensitive, matched against
 # the company name): staffing agencies, recruiters, and job boards that post
@@ -158,6 +162,9 @@ exclude_companies:
   - 'hoyt archery|invista|koch industries|mity-lite|norton healthcare|pbf energy|primex plastics|rdo equipment|^shift hr$|^smart care$|stauffer glove|global industrial|myers and stauffer|fitch group|^coface$|^chs( inc)?$|agupdate'
   - 'crossing hurdles|naukri|energy jobline|private job board|mcajobboard|certified mobile notary|alamosa citizen|springfield lasers|all state fastener|kendall cadillac|far inspections|windows usa|^yamaha|^arivo$|university system|massmutual|coinbase|^plaid|national urban league|bh management|^somewhere$|rtrsells'
   - 'tgg accounting|compass pointe|lewis james|tenth mountain|^the vab$|symicor|long ridge partners|burnssearch|^isn corp|e and e it|iconma|saransh|zillion technologies|^ampcus|atr international|nesco resource'
+  # Dec 18 review: payroll/IT firms, staffing, job boards, fake postings, auto, insurance, MCA/payments, trade credit, consultants
+  - '\badp\b|automatic data processing|^intuit|nava software|1872 consulting|calculated hire|etech hi|^pavago|peregrine team|^procom\b|quadrant, inc|revel it|techlink|servion group|igbinovia|job ?mobz|^karier|connected investors|kumabe'
+  - '^confidential|^work from home$|washington kastles|oak view group|jm family|zippy|ryder system|^cfs$|maverick payments|coverys|arch capital|icw group|ryan specialty|fundfi|mca job ?board|cu student choice|young & associates|contact government services'
   # Big banks that never answer (user, Dec 17)
   - 'jp ?morgan|\bjpmc\b|\bchase\b|^bank of america|\bbofa\b|morgan stanley'
   # Non-mortgage fintech (consumer, buy-now-pay-later, cards, business credit); the user only wants mortgage fintech (Dec 17)

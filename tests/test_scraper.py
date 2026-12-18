@@ -828,3 +828,24 @@ def test_current_clients_are_never_marketed(tmp_path, monkeypatch):
     assert got["rows"] == []
     flags = json.loads((tmp_path / "client_flags" / "2026-12-17.json").read_text())
     assert [f["company"] for f in flags] == ["Acme Mortgage"]          # flagged for the user instead
+
+
+def test_dec18_review_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for c in ["ADP, Inc.", "Automatic Data Processing, Inc.", "Kumabe HR", "Nava Software Solutions", "NAVA Software Solutions",
+              "1872 Consulting", "Confidential - to be discussed during interview", "Oak View Group", "JM Family Enterprises",
+              "Ryan Specialty", "CU Student Choice Partners LLC", "Young & Associates, Inc.", "Job MobZ"]:
+        assert co.search(c), c
+    for t in ["Home Improvement Financing Lending Specialist", "Automotive Credit Risk & Lending Analyst",
+              "Affordable Housing Lending & Home Repair Coordinator", "College Funding Advisor",
+              "Remote Purchase Mortgage Officer (Hawaii)", "Community Lending & Financial Solutions Officer",
+              "Mortgage Lending & Homeownership Solutions Specialist", "Senior Mortgage Lending & Homeownership Advisor"]:
+        assert titles.search(t), t
+    for t in ["Mortgage Loan Processor", "Loan Servicing Specialist", "Chief Lending Officer", "Senior Credit Officer",
+              "Title Processor", "Escrow Assistant", "Mortgage Loan Officer Assistant", "Affordable Housing Underwriter"]:
+        assert not titles.search(t), t
+    for c in ["Ascend Bank", "Selene Finance LP", "Fannie Mae", "Utah Housing Corporation", "Habitat for Humanity", "Gelt Financial, LLC"]:
+        assert not co.search(c), c
