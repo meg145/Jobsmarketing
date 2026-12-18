@@ -895,3 +895,11 @@ def test_underwriting_only_companies():
     uo, mo = exclude_pattern(cfg, "underwriting_only_companies"), exclude_pattern(cfg, "mortgage_only_companies")
     assert uo.search("BHG Financial") and uo.search("OneMain Financial") and mo.search("Ally")
     assert UNDERWRITING.search("Consumer Underwriter") and not UNDERWRITING.search("Jr. Loan Processor")
+
+
+def test_clean_title_caps_codes_and_country():
+    from jobscraper.marketing import clean_title
+    assert clean_title("410 SR CREDIT ANALYST IV") == "Senior Credit Analyst IV"
+    assert clean_title("Commercial Loan Admin III US 11368") == "Commercial Loan Admin III"
+    assert clean_title("Sr. Mortgage Underwriter") == "Senior Mortgage Underwriter"
+    assert clean_title("Jr. Loan Processor") == "Junior Loan Processor"

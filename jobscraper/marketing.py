@@ -285,9 +285,11 @@ def clean_title(title: str) -> str:
     t = re.sub(r"\b[A-Z]{0,3}-?\d{4,}\b", "", t)                           # job ids, zip codes
     t = re.sub(r"\(\s*\)", "", t)
     t = re.sub(r"\s+", " ", t).strip(" ,:;-–—/")
+    t = re.sub(r"^\d{1,4}\s+(?=[A-Za-z])", "", t)                          # "410 SR CREDIT ANALYST IV"
+    t = re.sub(r"\s+US$", "", t)                                           # "Commercial Loan Admin III US"
+    t = _smart_case(t)                     # before "Sr" -> "Senior", so an ALL-CAPS title is still fixed
     t = re.sub(r"(?i)\bsr\.?(?=\s|$)", "Senior", t)
     t = re.sub(r"(?i)\bjr\.?(?=\s|$)", "Junior", t)
-    t = _smart_case(t)
     # Commas inside one title would break the list grammar: reword them.
     m = re.match(r"^(.*?),\s*(senior|junior)$", t, re.I)
     if m:
