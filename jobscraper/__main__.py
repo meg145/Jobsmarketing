@@ -97,6 +97,20 @@ def collect(config: dict) -> list[Job]:
     return list(kept.values())
 
 
+def marketing_window(config: dict, today: str) -> str | None:
+    """First-seen date from which today's marketing takes jobs, or None if today is not a marketing day.
+    Weekend jobs are held and marketed on Monday (user, Dec 18): Monday takes everything first seen
+    since the day after the last marketing day (Friday)."""
+    days = set((config or {}).get("marketing_weekdays", [0, 1, 2, 3, 4]))
+    d = date.fromisoformat(today)
+    if d.weekday() not in days:
+        return None
+    prev = d - timedelta(days=1)
+    while prev.weekday() not in days:
+        prev -= timedelta(days=1)
+    return (prev + timedelta(days=1)).isoformat()
+
+
 def cmd_run(args, config) -> int:
     today = date.today().isoformat()
     jobs = collect(config)
@@ -109,7 +123,11 @@ def cmd_run(args, config) -> int:
     store.close()
     report.write_all(Path(args.out), rows, today, config.get("institution_types"))
     log.info("%d new today, %d active; reports written to %s/", len(new), len(rows), args.out)
-    write_marketing_sheet(args, [r for r in rows if r["first_seen"] == today], today)
+    start = marketing_window(config, today)
+    if start is None:
+        log.info("weekend: %d new jobs pulled and held for the next marketing day (no marketing sheet today)", len(new))
+    else:
+        write_marketing_sheet(args, [r for r in rows if start <= r["first_seen"] <= today], today)
 
     url = os.getenv("REPORT_URL", "")
     for send in (notify.slack, notify.email):
@@ -138,7 +156,10 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
     # searched; they stay on the dashboard but are not marketed).
     days = int((getattr(args, "config_data", None) or {}).get("marketing_posted_within_days", 3))
     since = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
-    todays_jobs = [j for j in todays_jobs if not j.get("posted_at") or j["posted_at"][:10] >= since]
+    def _fresh(j):   # posted within `days` of when the app first saw it (weekend jobs stay fresh for Monday)
+        seen = (j.get("first_seen") or today)[:10]
+        return not j.get("posted_at") or j["posted_at"][:10] >= (date.fromisoformat(seen) - timedelta(days=days)).isoformat()
+    todays_jobs = [j for j in todays_jobs if _fresh(j)]
     # Current clients (private: data/clients.json, never in config or the public backup)
     cf = Path(args.db).parent / "clients.json"
     clients = (exclude_pattern({"c": json.loads(cf.read_text()).get("companies", [])}, "c") if cf.exists() else None)
@@ -162,6 +183,15 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
     recent = recently_contacted(today)
     before = len(contacts)
     contacts = [c for c in contacts if (c.get("email") or "").lower() not in recent]
+    # Nobody at a company emailed in the last company_cooldown_days either (user, Dec 18: "we don't want to
+    # reach out to any that we have done this week"); the company is told apart by its email domain.
+    cdays = int((getattr(args, "config_data", None) or {}).get("company_cooldown_days", 0))
+    if cdays:
+        free = {"gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "aol.com", "icloud.com", "msn.com", "live.com"}
+        hot = {e.rsplit("@", 1)[-1] for e in recently_contacted(today, cdays)} - free
+        nb = len(contacts)
+        contacts = [c for c in contacts if (c.get("email") or "").lower().rsplit("@", 1)[-1] not in hot]
+        log.info("marketing: %d contacts skipped (their company was emailed in the last %d days)", nb - len(contacts), cdays)
     log.info("marketing: %d jobs posted since %s; %d contacts skipped (emailed in the last 30 days)",
              len(todays_jobs), since, before - len(contacts))
     rows = marketing.build_rows(todays_jobs, contacts, excluded, today)
@@ -175,7 +205,12 @@ def write_marketing_sheet(args, todays_jobs: list[dict], today: str) -> Path | N
 def cmd_marketing(args, config) -> int:
     store = Store(args.db)
     today = date.today().isoformat()
-    rows = [r for r in store.active(since=today) if r["first_seen"] == today]
+    start = marketing_window(config, today)
+    if start is None:
+        store.close()
+        log.info("weekend: no marketing sheet today; jobs are held for the next marketing day")
+        return 0
+    rows = [r for r in store.active(since=start) if start <= r["first_seen"] <= today]
     store.close()
     return 0 if write_marketing_sheet(args, rows, today) else 1
 

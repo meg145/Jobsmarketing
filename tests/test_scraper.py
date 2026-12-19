@@ -959,3 +959,35 @@ def test_read_contact_file_skips_clients_and_paused(tmp_path, monkeypatch):
                  "b@client.com\tBo\t\tClient Co\t\nstop@bank.com\tSam\t\tBank\t\n")
     out = B.read_contact_file(f)
     assert out == [{"email": "a@lender.com", "attributes": {"FIRSTNAME": "Ann", "LASTNAME": "Lee", "COMPANY_NAME": "Lender", "JOB_TITLE": "HR"}}]
+
+
+def test_marketing_window_holds_weekend_for_monday():
+    from jobscraper.__main__ import marketing_window
+    cfg = {"marketing_weekdays": [0, 1, 2, 3, 4]}
+    assert marketing_window(cfg, "2026-12-19") is None          # Saturday
+    assert marketing_window(cfg, "2026-12-20") is None          # Sunday
+    assert marketing_window(cfg, "2026-12-21") == "2026-12-19"  # Monday takes Sat, Sun and Mon
+    assert marketing_window(cfg, "2026-12-22") == "2026-12-22"  # Tuesday: only today
+    assert marketing_window({}, "2026-12-18") == "2026-12-18"   # default Mon-Fri
+
+
+def test_monday_sheet_keeps_weekend_jobs_and_skips_companies_emailed_this_week(tmp_path, monkeypatch):
+    import argparse, json
+    from jobscraper import __main__ as M, brevo
+    d = tmp_path / "data"; d.mkdir()
+    (d / "contacts.json").write_text(json.dumps({"excluded": [], "contacts": [
+        {"company": "Lender A", "first": "Ann", "last": "Lee", "title": "HR Director", "email": "ann@lendera.com", "phone": "", "city": "", "state": "", "remote": False},
+        {"company": "Bank B", "first": "Bo", "last": "Ray", "title": "HR Director", "email": "bo@bankb.com", "phone": "", "city": "", "state": "", "remote": False}]}))
+    monkeypatch.setattr(brevo, "recently_contacted", lambda day, days=30: {"someone@bankb.com"} if days == 7 else set())
+    args = argparse.Namespace(db=str(d / "jobs.db"), out=str(tmp_path / "out"),
+                              config_data={"marketing_posted_within_days": 3, "company_cooldown_days": 7})
+    jobs = [{"company": "Lender A", "title": "Mortgage Processor", "location": "", "url": "", "posted_at": "2026-12-18", "first_seen": "2026-12-19"},
+            {"company": "Bank B", "title": "Mortgage Closer", "location": "", "url": "", "posted_at": "2026-12-20", "first_seen": "2026-12-20"},
+            {"company": "Lender A", "title": "Old Underwriter", "location": "", "url": "", "posted_at": "2026-12-10", "first_seen": "2026-12-19"}]
+    out = M.write_marketing_sheet(args, jobs, "2026-12-21")
+    import openpyxl
+    rows = [r for r in openpyxl.load_workbook(out).active.iter_rows(min_row=2, values_only=True) if r[0]]
+    emails = {r[6] for r in rows if r[6]}
+    positions = " ".join(str(r[7]) for r in rows)
+    assert "ann@lendera.com" in emails and "bo@bankb.com" not in emails   # Bank B was emailed this week
+    assert "Mortgage Processor" in positions and "Old Underwriter" not in positions   # Saturday job kept for Monday
