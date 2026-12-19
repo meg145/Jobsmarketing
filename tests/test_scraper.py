@@ -991,3 +991,40 @@ def test_monday_sheet_keeps_weekend_jobs_and_skips_companies_emailed_this_week(t
     positions = " ".join(str(r[7]) for r in rows)
     assert "ann@lendera.com" in emails and "bo@bankb.com" not in emails   # Bank B was emailed this week
     assert "Mortgage Processor" in positions and "Old Underwriter" not in positions   # Saturday job kept for Monday
+
+
+def test_dec19_review_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for c in ["ApTask", "Careers Integrated Resources Inc", "GITSIT Solutions, LLC", "Arbour Specialty LLC", "Assa Abloy Ab",
+              "Keystone Automotive Operations Inc", "CardWorks Servicing LLC", "Citi", "Citibank, N.A.", "Capital Bank, N.A."]:
+        assert co.search(c), c
+    for c in ["Citizens Bank", "First Citizens Bank", "Citizens Financial Group Inc", "Texas Capital Bank", "First Capital Bank",
+              "PlainsCapital Bank", "Capital One"]:
+        assert not co.search(c), c
+    for t in ["Stop Loss Underwriter Lead", "Sr Analyst - Underwriter II - TMT (Technology, Media, Telecom) Hybrid",
+              "Private Bank, PE/VC Credit Analyst"]:
+        assert titles.search(t), t
+
+
+def test_dec19_full_review_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for c in ["JCW Group", "JobTracks", "Rose International", "Odyssey Group", "Great West, an Old Republic Company", "Uline", "LKQ",
+              "Williams", "Eaton Corporation", "Federal Reserve Bank", "IDBNY", "eCapital", "The Interface Financial Group", "Vye"]:
+        assert co.search(c), c
+    for c in ["Old Republic Title", "PenFed Credit Union", "Williams Bank", "Scotiabank", "Wells Fargo", "PNC"]:
+        assert not co.search(c), c
+    for t in ["Underwriter I - Operations - Indirect Auto", "Indirect Loan Processor", "Lending Transaction Specialist Syndicated - Commercial Lending",
+              "Senior Credit Analyst, Corporate Agribusiness", "2027 Mortgage Capital Markets Summer Analyst - Houston",
+              "Mortgage Consumer Direct Sales Consultant (SAFE)", "Auto Loan Collateral & Title Protection Specialist",
+              "Senior Vice President, Chief Accounting Officer", "ABL Underwriter", "Director of Underwriting, Private Credit/ABL"]:
+        assert titles.search(t), t
+    for t in ["Mortgage Loan Processor", "Home Equity Closer", "Mortgage Default & REO Portfolio Resolution Specialist",
+              "General Ledger Reconciliation Specialist", "Draw Analyst, Construction", "Loan Officer Assistant",
+              "Underwriter, CRE Private Credit", "Consumer Loan Underwriter — Home Equity & Auto Loans", "LOAN SERVICING SPECIALIST"]:
+        assert not titles.search(t), t
