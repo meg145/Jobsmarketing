@@ -122,6 +122,7 @@ exclude_titles:
   - 'branch builder|hiring ae.?s\b|origination representative|homeownership (advisor|solutions)|\bmortgage officer\b|financial solutions officer'
   - 'learning (&|and) development|customer experience (&|and) technology|\bproject manager\b|payments (&|and) financial operations'
   # Real-estate lending only (user, Dec 18): consumer, small-business, C&I, corporate, tech, ag and wealth lending are out
+  - 'mortgage ln officer|\bassociate lender\b|outreach officer|industry executive|interlibrary'
   - 'indirect (auto|loan)|syndicat|agribusiness|summer analyst|\binternship\b|sales consultant|\bauto loan collateral|chief accounting officer|commercial bank lender|bookkeeper|working capital|loan associate - growth|loan specialist \(inbound\)|\babl\b|asset[- ]based lending'
   - 'stop[- ]loss|\btmt\b|technology, media|pe/vc|venture (debt|lending)'
   - 'consumer (lending|loans?)\b(?!\s*underwrit)|\bauto underwrit|\bindirect lending|\bsba\b|small business|business banking|middle market|sponsor finance|syndicated loan|corporate direct lending|\bdirect lending underwrit|tech lending|agricultur|asset[- ]backed finance|corporate banking|alternative investments|\bmsa\b|member \(depositories\)'
@@ -175,6 +176,9 @@ exclude_companies:
   - '^aptask|integrated resources|gitsit|arbour specialty|assa abloy|keystone automotive|cardworks|^citi$|\bcitibank\b|\bcitigroup\b|^capital bank,? n\.?a\.?$'
   # Dec 19 full review of new jobs: recruiters/IT contractors, insurers/reinsurers, manufacturers' trade credit, non-client employers
   - 'barclays|bristol bay native|chowder financial|^cobank|dynamic specialty|eaton corp|federal reserve|great west, an old republic|hebrew free loan|^idbny|jcw group|jobtracks|johnson & associates|^lkq\b|workers.? comp|odyssey group|progressive technology|radford university|raptas|redwood business loans|rehab investors|rose international|rothschild|sgs technolog|ss&c|shift4|social capital resources|soho square|the hello team|interface financial|reynolds and reynolds|^uline|^vye$|wallace-management|^williams$|^ecapital'
+  # Dec 20 review (user: "those are all wrong"; "never ever include Hunt Mortgage")
+  - '\bhunt (mortgage|real estate capital|companies)|virtualvocations|apex systems|^servion|inficare|heartcentrix|guidehouse|disabledperson|cliftonlarsonallen|^cla \(|knights ?of ?columbus|^knightsofc|^fm$|fm global|^wheels$|founders first|wisconsin bankers association|evangelical lutheran|stone coast fund|^lpl financial|cornerstone insurance|^farm credit\b|^transunion'
+  - '\b(university|college)\b(?!.*\b(credit union|federal credit|fcu|bank|bancorp)\b)|\.gov$'
   # Big banks that never answer (user, Dec 17)
   - 'jp ?morgan|\bjpmc\b|\bchase\b|^bank of america|\bbofa\b|morgan stanley'
   # Non-mortgage fintech (consumer, buy-now-pay-later, cards, business credit); the user only wants mortgage fintech (Dec 17)

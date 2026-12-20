@@ -1028,3 +1028,21 @@ def test_dec19_full_review_rules():
               "General Ledger Reconciliation Specialist", "Draw Analyst, Construction", "Loan Officer Assistant",
               "Underwriter, CRE Private Credit", "Consumer Loan Underwriter — Home Equity & Auto Loans", "LOAN SERVICING SPECIALIST"]:
         assert not titles.search(t), t
+
+
+def test_dec20_review_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for c in ["Hunt Mortgage", "Hunt Mortgage Group", "Hunt Real Estate Capital", "VirtualVocations", "Apex Systems", "SERVION INC",
+              "Inficare Technologies", "HeartCentrix Solutions", "US104 Guidehouse Managed Services LLC", "Disabledperson, Inc",
+              "CLA (CliftonLarsonAllen)", "knightsofc", "FM", "Wheels", "Founders First Capital Partners", "Bryn Mawr College",
+              "Carrington College California-Sacramento", "mn.gov", "Wisconsin Bankers Association", "Wisconsin Evangelical Lutheran Synod",
+              "Stone Coast Fund Services", "LPL Financial", "Cornerstone Insurance Group", "Farm Credit", "TransUnion"]:
+        assert co.search(c), c
+    for c in ["University Federal Credit Union (UFCU)", "University Credit Union", "College Savings Bank", "Huntington Bank",
+              "Carrington Mortgage Services", "FMC Freedom Mortgage Corporation", "Cornerstone Home Lending", "Farm Bureau Bank"]:
+        assert not co.search(c), c
+    for t in ["Mortgage Ln Officer", "LOAN CENTRAL ASSOCIATE LENDER", "Mortgage Loan Outreach Officer", "Industry Executive - Mortgage"]:
+        assert titles.search(t), t
