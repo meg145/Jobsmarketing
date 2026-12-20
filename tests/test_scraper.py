@@ -377,7 +377,7 @@ def test_staffing_agencies_and_job_boards_excluded():
                    "Manpower, Inc.", "TalentAlly", "Jobtome", "General Placement Service", "System One"]:
         assert p.search(agency), agency
     for lender in ["CrossCountry Mortgage", "Ocean Bank", "Third Federal Career", "Planet Home Lending",
-                   "Hilltop Holdings", "Credit Union Executives Society", "Peoples Bank and Trust",
+                   "Hilltop Holdings", "Peoples Bank and Trust",
                    "Atrium Health Credit Union", "SitusAMC Holdings Corp."]:
         assert not p.search(lender), lender
 
@@ -674,7 +674,7 @@ def test_lending_only_review_dec17():
               "Commercial Loan Operations & Relationship Specialist", "Loan Processor — Growth‑Focused Lending Role",
               "Mortgage Loan Officer Assistant", "Senior Credit Officer", "Chief Lending Officer", "Credit Analyst I"]:
         assert not titles.search(t), t
-    for c in ["Glacier Bancorp, Inc.", "Farmer Mac", "SoFi", "Figure", "Regions Bank", "Origence"]:
+    for c in ["Glacier Bancorp, Inc.", "SoFi", "Figure", "Regions Bank"]:
         assert not co.search(c), c
 
 
@@ -1070,3 +1070,25 @@ def test_never_contact_list_has_hunt():
     from jobscraper.brevo import never_contact, is_never_contact
     assert is_never_contact("tferrara@HuntMortgage.com", never_contact())
     assert not is_never_contact("someone@huntington.com", never_contact())
+
+
+def test_dec20_audit_rules():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    cfg = yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml"))
+    titles, co = exclude_pattern(cfg), exclude_pattern(cfg, "exclude_companies")
+    for c in ["TNBankers", "Minnbankers", "Maine Credit Unions", "Cu Today, Llc", "Compeer Financial", "Louisiana Land Bank", "Farmer Mac",
+              "Delta Dental of Missouri", "The HR Pro", "Cognizant Softvision", "NewtekOne (NASDAQ: NEWT)", "Wealthfront", "ICE",
+              "Moberly Area Economic Development Corporation", "Clear Lake Fire Department (Iowa)", "Santander Consumer USA Inc."]:
+        assert co.search(c), c
+    for c in ["Land Home Financial", "Iceberg Bank", "Westgate Resorts", "Williston Financial Group", "Manatee Title LLC",
+              "Peoples Bank", "State Bank of Texas", "Origin Bank", "Santander Bank", "The Agency Bank"]:
+        assert not co.search(c), c
+    for t in ["Card Underwriter I", "Telecommute Loan Processor/Flexible Hours 38654", "Loan Processor Needed ASAP!", "Full Time Loan Processor I",
+              "Sr. Underwriter- Marine/ Yacht", "Senior Underwriter - Energy", "Residential Mortgage Sales", "Mortgage Regional Manager 85364",
+              "Credit Analyst II - Structured Finance", "Associate, Specialty Underwriter & Portfolio Manager -  FIG",
+              "Mortgage Lending", "Mortgage & Consumer Loan Underwriter; LO", "Collections Officer", "Digital Asset Credit Analyst"]:
+        assert titles.search(t), t
+    for t in ["Mortgage Loan Processor", "Title Escrow Closer", "Mortgage Lending Manager", "Loan Resolution Counselor",
+              "Senior Mortgage Underwriter", "Commercial Loan Closer", "Mortgage Specialist", "Loan Processor I"]:
+        assert not titles.search(t), t
