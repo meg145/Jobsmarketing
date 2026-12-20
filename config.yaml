@@ -180,7 +180,7 @@ exclude_companies:
   - '\bhunt (mortgage|real estate capital|companies)|virtualvocations|apex systems|^servion|inficare|heartcentrix|guidehouse|disabledperson|cliftonlarsonallen|^cla \(|knights ?of ?columbus|^knightsofc|^fm$|fm global|^wheels$|founders first|wisconsin bankers association|evangelical lutheran|stone coast fund|^lpl financial|cornerstone insurance|^farm credit\b|^transunion'
   - '\b(university|college)\b(?!.*\b(credit union|federal credit|fcu|bank|bancorp)\b)|\.gov$'
   # Big banks that never answer (user, Dec 17)
-  - 'jp ?morgan|\bjpmc\b|\bchase\b|^bank of america|\bbofa\b|morgan stanley'
+  - 'jp ?morgan|\bjpmc\b|\bchase\b|^bank of america|\bbofa\b|morgan stanley|goldman sachs|^marcus by goldman'
   # Non-mortgage fintech (consumer, buy-now-pay-later, cards, business credit); the user only wants mortgage fintech (Dec 17)
   - 'affirm|\benova\b|happy money|claritypay|powerpay|\bbrex\b|capchase|klarna|afterpay|sezzle|\bchime\b|^dave$|^imprint|^upgrade\b|\bavant\b|oportun|best egg|marlette|moneylion|mission lane|\bpetal\b|^ramp$|^mercury$|cash app|^block,? inc|^square\b|^zip co'
 

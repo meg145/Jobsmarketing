@@ -1046,3 +1046,11 @@ def test_dec20_review_rules():
         assert not co.search(c), c
     for t in ["Mortgage Ln Officer", "LOAN CENTRAL ASSOCIATE LENDER", "Mortgage Loan Outreach Officer", "Industry Executive - Mortgage"]:
         assert titles.search(t), t
+
+
+def test_goldman_sachs_always_excluded():
+    import yaml
+    from jobscraper.__main__ import exclude_pattern
+    co = exclude_pattern(yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml")), "exclude_companies")
+    for c in ["Goldman Sachs", "The Goldman Sachs Group, Inc.", "Goldman Sachs Bank USA", "Marcus by Goldman Sachs"]:
+        assert co.search(c), c
