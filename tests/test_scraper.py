@@ -592,7 +592,7 @@ def test_brevo_campaigns_are_drafts_and_follow_up_rules(tmp_path, monkeypatch):
     api.sent_dates = {b1[0]["campaign"]: "2026-12-02T10:00", b1[1]["campaign"]: "2026-12-05T10:00",
                       b2[0]["campaign"]: "2026-12-04T10:00"}
     api.sent = set(api.sent_dates)
-    made = brevo.follow_up(api, "2026-12-09", {"A@x.com"})                     # only batch 1 is 7 days old
+    made = brevo.follow_up(api, "2026-12-09", {"A@x.com"})                     # only batch 1 is due (6 days: 12-08)
     assert len(made) == 1 and api.lists[made[0]["follow_list"]] == {"b@x.com"}
     made = brevo.follow_up(api, "2026-12-12", set())                           # batch 2 (c, d), sent after c's 12-04 email
     assert api.lists[made[0]["follow_list"]] == {"c@x.com", "d@x.com"}
@@ -1092,3 +1092,17 @@ def test_dec20_audit_rules():
     for t in ["Mortgage Loan Processor", "Title Escrow Closer", "Mortgage Lending Manager", "Loan Resolution Counselor",
               "Senior Mortgage Underwriter", "Commercial Loan Closer", "Mortgage Specialist", "Loan Processor I"]:
         assert not titles.search(t), t
+
+
+
+def test_follow_up_dates_six_days_next_business_day_10am():
+    from jobscraper.brevo import follow_up_date, follow_up_at, us_holidays
+    from datetime import date
+    assert follow_up_date("2026-12-16") == "2026-12-22"       # Tuesday
+    assert follow_up_date("2026-12-21") == "2026-12-28"       # 12-27 is a Sunday -> Monday
+    assert follow_up_date("2026-12-19") == "2026-12-28"       # 12-25 is Christmas (Fri) -> Monday 12-28
+    assert follow_up_date("2026-12-26") == "2027-01-04"       # 1-1 (Fri) holiday, weekend -> Monday
+    assert follow_up_date("2027-01-12") == "2027-01-19"       # 1-18 is MLK Day -> Tuesday
+    assert follow_up_at("2026-12-22") == "2026-12-22T10:00:00-05:00"
+    assert follow_up_at("2027-06-01") == "2027-06-01T10:00:00-04:00"   # daylight time
+    assert date(2026, 11, 26) in us_holidays(2026) and date(2027, 7, 5) in us_holidays(2027)   # Thanksgiving; July 4 observed

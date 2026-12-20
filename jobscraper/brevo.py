@@ -16,7 +16,8 @@ from .marketing import clean_title, join_list, split_positions
 
 API = "https://api.brevo.com/v3"
 STATE = Path(__file__).resolve().parent.parent / "data" / "brevo_state.json"
-FOLLOW_UP_DAYS = 7
+FOLLOW_UP_DAYS = 6          # user, Dec 20: follow up 6 days after the first email ...
+FOLLOW_UP_TIME = "10:00"    # ... at 10:00 AM Eastern, as one email, moved to the next business day if needed
 FIRST_TEMPLATE = "NMS daily jobs - first email"
 FOLLOW_TEMPLATE = "NMS daily jobs - follow-up"
 ATTRIBUTES = ("OPEN_POSITIONS", "POSITIONS_A", "JOB_LOCATION")
@@ -577,10 +578,56 @@ def _sent_on(camp: dict) -> str:
     return (camp.get("sentDate") or "")[:10]
 
 
+# --- follow-up dates -----------------------------------------------------------------------
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    d = date(year, month, 1)
+    d += timedelta(days=(weekday - d.weekday()) % 7)
+    return d + timedelta(weeks=n - 1)
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    d = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
+    return d - timedelta(days=(d.weekday() - weekday) % 7)
+
+
+def us_holidays(year: int) -> set[date]:
+    """US federal (bank) holidays, with Saturday ones observed Friday and Sunday ones observed Monday."""
+    fixed = [date(year, 1, 1), date(year, 6, 19), date(year, 7, 4), date(year, 11, 11), date(year, 12, 25)]
+    out = set()
+    for d in fixed:
+        out.add(d - timedelta(days=1) if d.weekday() == 5 else d + timedelta(days=1) if d.weekday() == 6 else d)
+    out |= {_nth_weekday(year, 1, 0, 3), _nth_weekday(year, 2, 0, 3), _last_weekday(year, 5, 0),
+            _nth_weekday(year, 9, 0, 1), _nth_weekday(year, 10, 0, 2), _nth_weekday(year, 11, 3, 4)}
+    nxt = date(year + 1, 1, 1)
+    if nxt.weekday() == 5:          # Jan 1 on a Saturday is observed Dec 31
+        out.add(date(year, 12, 31))
+    return out
+
+
+def next_business_day(d: date) -> date:
+    while d.weekday() >= 5 or d in us_holidays(d.year):
+        d += timedelta(days=1)
+    return d
+
+
+def follow_up_date(sent_day: str) -> str:
+    """FOLLOW_UP_DAYS after the first email, moved to the next business day for weekends and holidays."""
+    return next_business_day(date.fromisoformat(sent_day[:10]) + timedelta(days=FOLLOW_UP_DAYS)).isoformat()
+
+
+def follow_up_at(day: str) -> str:
+    """FOLLOW_UP_TIME Eastern on that day, as an ISO time with the right offset (EST or EDT)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    h, m = map(int, FOLLOW_UP_TIME.split(":"))
+    return datetime(*map(int, day.split("-")), h, m, tzinfo=ZoneInfo("America/New_York")).isoformat()
+
+
 def due_follow_ups(api: Brevo, today: str) -> list[dict]:
-    """First-email batches sent at least FOLLOW_UP_DAYS ago that have no follow-up yet, with their sendable emails."""
+    """First-email batches whose follow-up day (the one she chose, else FOLLOW_UP_DAYS later moved to a business
+    day) has come and that have no follow-up yet, with their sendable emails."""
     st = _state()
-    cutoff = (date.fromisoformat(today) - timedelta(days=FOLLOW_UP_DAYS)).isoformat()
     due = []
     for c in st["campaigns"]:
         if "follow_campaign" in c:
@@ -588,7 +635,8 @@ def due_follow_ups(api: Brevo, today: str) -> list[dict]:
         camp = api.campaign(c["campaign"])
         if camp.get("status") != "sent" or not _sent_on(camp):
             continue
-        if (c["follow_at"][:10] <= today) if c.get("follow_at") else (_sent_on(camp) <= cutoff):
+        when = c["follow_at"][:10] if c.get("follow_at") else follow_up_date(_sent_on(camp))
+        if when <= today:
             due.append({**c, "sent": _sent_on(camp), "emails": sorted(api.list_emails(c["list"]))})
     return due
 
@@ -624,7 +672,9 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
         label = f"Daily Jobs {d['day']} - batch {d['batch']} of {d['of']} - follow-up"
         lid = _new_list(api, label, keep)
         cid = api.draft_campaign(label, st["follow_template"], lid, "daily-jobs-follow-up")
-        if entry.get("follow_at") and entry["follow_at"][:10] >= today:     # send time the user chose
+        if not entry.get("follow_at"):     # the user's rule: 6 days later, next business day, 10:00 AM ET
+            entry["follow_at"] = follow_up_at(follow_up_date(d["sent"]))
+        if entry["follow_at"][:10] >= today:
             api.schedule(cid, entry["follow_at"])
             entry["follow_scheduled"] = entry["follow_at"]
         entry.update({"follow_list": lid, "follow_campaign": cid, "follow_contacts": len(keep),
