@@ -17,7 +17,7 @@ from .marketing import clean_title, join_list, split_positions
 API = "https://api.brevo.com/v3"
 STATE = Path(__file__).resolve().parent.parent / "data" / "brevo_state.json"
 FOLLOW_UP_DAYS = 6          # user, Dec 20: follow up 6 days after the first email ...
-FOLLOW_UP_TIME = "10:00"    # ... at 10:00 AM Eastern, as one email, moved to the next business day if needed
+FOLLOW_UP_TIME = "12:30"    # ... at 12:30 PM Eastern, as one email, moved to the next business day if needed
 FIRST_TEMPLATE = "NMS daily jobs - first email"
 FOLLOW_TEMPLATE = "NMS daily jobs - follow-up"
 ATTRIBUTES = ("OPEN_POSITIONS", "POSITIONS_A", "JOB_LOCATION")
@@ -672,7 +672,7 @@ def follow_up(api: Brevo, today: str, replied: set[str]) -> list[dict]:
         label = f"Daily Jobs {d['day']} - batch {d['batch']} of {d['of']} - follow-up"
         lid = _new_list(api, label, keep)
         cid = api.draft_campaign(label, st["follow_template"], lid, "daily-jobs-follow-up")
-        if not entry.get("follow_at"):     # the user's rule: 6 days later, next business day, 10:00 AM ET
+        if not entry.get("follow_at"):     # the user's rule: 6 days later, next business day, 12:30 PM ET
             entry["follow_at"] = follow_up_at(follow_up_date(d["sent"]))
         if entry["follow_at"][:10] >= today:
             api.schedule(cid, entry["follow_at"])
