@@ -449,7 +449,9 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
     if day in st["days"]:
         return [c for c in st["campaigns"] if c["day"] == day]
     stop, recent = paused(day), recently_contacted(day)
-    contacts = [c for c in rows_to_contacts(rows) if not is_paused(c["email"], stop) and c["email"] not in recent]
+    never = never_contact()
+    contacts = [c for c in rows_to_contacts(rows) if not is_paused(c["email"], stop) and c["email"] not in recent
+                and not is_never_contact(c["email"], never)]
     if not contacts:
         return []
     master = api.make_list(f"Daily Jobs {day}", contacts)
@@ -479,6 +481,22 @@ def first_email(api: Brevo, rows: list[list], day: str, sender_email: str, batch
                        "skipped_bouncers": len(risky), "outlook_drafts": len(to_outlook)}
     _save(st)
     return made
+
+
+# --- never contact ------------------------------------------------------------------------
+# Companies the user never wants contacted in any way, mass mailers included (user, Dec 20: Hunt).
+# config.yaml never_contact_domains; checked by the daily emails, follow-ups and the holiday batches.
+
+def never_contact() -> set[str]:
+    import yaml
+    f = Path(__file__).resolve().parent.parent / "config.yaml"
+    cfg = (yaml.safe_load(f.read_text()) or {}) if f.exists() else {}
+    return {d.lower().lstrip("@") for d in cfg.get("never_contact_domains") or []}
+
+
+def is_never_contact(email: str, domains: set[str] | None = None) -> bool:
+    domains = never_contact() if domains is None else domains
+    return _domain(email) in domains
 
 
 # --- mass-marketing batches ---------------------------------------------------------------
@@ -531,9 +549,10 @@ def add_to_mass_batch(api: "Brevo", contacts: list[dict], cap: int = BATCH_CAP) 
     for l in batches:
         have |= _all_list_members(api, l["id"])
     seen, todo = set(), []
+    never = never_contact()     # only the never-contact companies are kept out of the holiday batches (user, Dec 20)
     for c in contacts:
         e = c["email"].strip().lower()
-        if e and e not in have and e not in seen:
+        if e and e not in have and e not in seen and not is_never_contact(e, never):
             seen.add(e)
             todo.append({"email": e, "attributes": {k: v for k, v in (c.get("attributes") or {}).items() if v}})
     added: dict[str, int] = {}
@@ -642,21 +661,19 @@ def export_contacts(api: Brevo, out: Path = BREVO_CONTACTS) -> int:
 
 
 def read_contact_file(path: Path, day: str | None = None) -> list[dict]:
-    """Contacts from a pasted list, minus current clients (data/clients.json) and paused addresses."""
+    """Contacts from a pasted list, minus never-contact companies (the user wants nothing else skipped)."""
     import csv
     if path.suffix == ".json":
         rows = json.loads(path.read_text())
     else:
         rows = list(csv.DictReader(path.open(), delimiter="\t" if path.suffix in (".tsv", ".txt") else ","))
-    cf = STATE.parent / "clients.json"
-    clients = re.compile("|".join(json.loads(cf.read_text()).get("companies", [])), re.I) if cf.exists() else None
-    stop = paused(day)
+    never = never_contact()
     out = []
     for r in rows:
         r = {k.strip().upper(): (v or "").strip() for k, v in r.items() if k}
         e = (r.get("EMAIL") or "").lower()
         company = r.get("COMPANY_NAME") or r.get("COMPANY") or ""
-        if not e or (clients and clients.search(company)) or is_paused(e, stop):
+        if not e or is_never_contact(e, never):
             continue
         out.append({"email": e, "attributes": {"FIRSTNAME": r.get("FIRSTNAME", ""), "LASTNAME": r.get("LASTNAME", ""),
                                                "COMPANY_NAME": company, "JOB_TITLE": r.get("JOB_TITLE", "")}})

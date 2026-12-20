@@ -957,8 +957,9 @@ def test_read_contact_file_skips_clients_and_paused(tmp_path, monkeypatch):
     f = tmp_path / "p.tsv"
     f.write_text("EMAIL\tFIRSTNAME\tLASTNAME\tCOMPANY\tJOB_TITLE\nA@Lender.com\tAnn\tLee\tLender\tHR\n"
                  "b@client.com\tBo\t\tClient Co\t\nstop@bank.com\tSam\t\tBank\t\n")
+    monkeypatch.setattr(B, "never_contact", lambda: {"client.com"})
     out = B.read_contact_file(f)
-    assert out == [{"email": "a@lender.com", "attributes": {"FIRSTNAME": "Ann", "LASTNAME": "Lee", "COMPANY_NAME": "Lender", "JOB_TITLE": "HR"}}]
+    assert [o["email"] for o in out] == ["a@lender.com", "stop@bank.com"]     # only never-contact companies are skipped
 
 
 def test_marketing_window_holds_weekend_for_monday():
@@ -1054,3 +1055,18 @@ def test_goldman_sachs_always_excluded():
     co = exclude_pattern(yaml.safe_load(open(Path(__file__).parent.parent / "config.yaml")), "exclude_companies")
     for c in ["Goldman Sachs", "The Goldman Sachs Group, Inc.", "Goldman Sachs Bank USA", "Marcus by Goldman Sachs"]:
         assert co.search(c), c
+
+
+def test_mass_batch_skips_only_never_contact(monkeypatch):
+    import jobscraper.brevo as B
+    monkeypatch.setattr(B, "never_contact", lambda: {"huntmortgage.com"})
+    api = _FakeBatchAPI(set())
+    res = B.add_to_mass_batch(api, [{"email": "a@huntmortgage.com", "attributes": {}}, {"email": "b@lender.com", "attributes": {}},
+                                    {"email": "c@jpmorgan.com", "attributes": {}}])     # paused companies still go in
+    assert res["added"] == {"Batch 12 2027": 2} and "a@huntmortgage.com" not in api.members[86]
+
+
+def test_never_contact_list_has_hunt():
+    from jobscraper.brevo import never_contact, is_never_contact
+    assert is_never_contact("tferrara@HuntMortgage.com", never_contact())
+    assert not is_never_contact("someone@huntington.com", never_contact())

@@ -201,6 +201,9 @@ marketing_weekdays: [0, 1, 2, 3, 4]
 # Skip everyone at a company (email domain) that was emailed in the last N days (user, Dec 18).
 company_cooldown_days: 7
 
+# Never contact these companies in any way, holiday/mass batches included (user, Dec 20).
+never_contact_domains: ['huntmortgage.com', 'huntcompanies.com', 'huntrealestatecapital.com']
+
 # How many days back to look on sources that support it.
 max_age_days: 7
 
